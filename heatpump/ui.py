@@ -3,9 +3,12 @@ import asyncio
 import struct
 import time
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 
-from . import explain
+import segno
+
+from . import explain, net
 from .alarms import SHORT, STORY
 
 SLEEP_S = 120   # OLED pixels wear out, so the screen turns off by itself
@@ -64,6 +67,11 @@ def wrap(text, width=COLS):
     return lines
 
 
+@lru_cache(4)
+def qr(text):
+    return [bytes(row) for row in segno.make(text, micro=False, error="l", boost_error=False).matrix]
+
+
 def fmt(v, unit="", digits=0):
     return "--" if v is None else f"{v:.{digits}f}{unit}".replace(".", ",")
 
@@ -71,7 +79,7 @@ def fmt(v, unit="", digits=0):
 class Ui:
     PAGES = ("now", "why", "power", "today", "link")
     MENU = (("mute", "Вимкнути сигнал"), ("read", "Опитати помпу"), ("push", "Надіслати дані"),
-            ("reboot", "Перезапустити"), ("", "Назад"))
+            ("password", "Пароль панелі"), ("reboot", "Перезапустити"), ("", "Назад"))
 
     def __init__(self, act):
         self.act = act              # called with a menu item id, returns a short reply
@@ -98,7 +106,7 @@ class Ui:
         else:
             item, self.menu = self.MENU[self.menu][0], None
             if item:
-                self.note = (self.act(item), time.monotonic() + 3)
+                self.note = (self.act(item), time.monotonic() + (15 if item == "password" else 3))
 
     def _open(self, page):
         self.page, self.page_at = page, time.monotonic()
@@ -115,11 +123,15 @@ class Ui:
             SMALL.draw(d, 64, 26, self.note[0], "m")
             return d
         if self.menu is not None:
-            for i, (_, label) in enumerate(self.MENU):
-                y = 2 + i * 12
+            first = max(0, min(self.menu - 2, len(self.MENU) - 5))      # five lines fit, the list scrolls
+            for i, (_, label) in list(enumerate(self.MENU))[first:first + 5]:
+                y = 2 + (i - first) * 12
                 if i == self.menu:
                     d.box(0, y, 127, y + 11)
                 SMALL.draw(d, 4, y, label, fill=int(i != self.menu))
+            return d
+        if st["net"]["mode"] in ("ap", "joining"):
+            self._setup(d, st)
             return d
         r, name = st["r"] if st["online"] else {}, self.PAGES[self.page]
         title = {"now": explain.headline(r), "why": explain.headline(r), "power": "Струм і тепло",
@@ -129,6 +141,31 @@ class Ui:
         SMALL.draw(d, 127, 0, st["time"], "r", 0)
         getattr(self, "_" + name)(d, r, st)
         return d
+
+    def _setup(self, d, st):
+        """Our own Wi-Fi is open: show how to get in. First the network, then the page."""
+        n = st["net"]
+        if n["mode"] == "joining":
+            for i, line in enumerate(wrap(f"Підключаюся до {n['ssid']}")[:4]):
+                SMALL.draw(d, 0, 14 + i * 12, line)
+            return
+        if n["clients"]:
+            code, lines = f"http://{net.AP_IP}/wifi", ("Тепер", "відкрий", "у телефоні", net.AP_IP)
+        else:
+            code = f"WIFI:T:WPA;S:{net.AP_SSID};P:{st['ap_password']};;"
+            lines = (*(("Не вийшло.", "Ще раз:") if n["error"] else ("Скануй або", "підключись")), net.AP_SSID, "пароль",
+                     st["ap_password"])
+        m = qr(code)
+        px = 60 // len(m)
+        edge = (64 - px * len(m)) // 2
+        d.box(0, 0, 63, 63)
+        for y, row in enumerate(m):
+            for x, dark in enumerate(row):
+                if dark:
+                    for i in range(px):
+                        d.put(edge + x * px + i, ((1 << px) - 1) << edge + y * px, 0)
+        for i, line in enumerate(lines):
+            SMALL.draw(d, 67, 2 + i * 12, line)
 
     def _rows(self, d, rows):
         for i, (a, b) in enumerate(rows):

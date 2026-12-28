@@ -13,10 +13,11 @@ import libs  # noqa: E402
 import update  # noqa: E402
 
 
-def release(main_py, lock):
+def release(main_py, lock, unit="new"):
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as t:
-        for name, text in {"heatpump/__init__.py": "", "heatpump/main.py": main_py, "deploy/wheels.lock": lock}.items():
+        for name, text in {"heatpump/__init__.py": "", "heatpump/main.py": main_py, "deploy/wheels.lock": lock,
+                           "deploy/units": "x.service", "deploy/rootfs/etc/x.service": unit, "deploy/rootfs/etc/y.conf": "y"}.items():
             info = tarfile.TarInfo("heat-pump-x/" + name)
             info.size = len(text)
             t.addfile(info, io.BytesIO(text.encode()))
@@ -37,15 +38,23 @@ def box(tmp_path, monkeypatch):
     (root / "current").symlink_to(f"releases/{old}")
     state = {"sha": "b" * 40, "code": "import somelib", "lock": lock, "restarts": 0, "healthy": True}
     monkeypatch.setattr(update, "ROOT", root)
+    monkeypatch.setattr(update, "SYSTEM", tmp_path / "sys")
+    _file(tmp_path / "sys/etc/x.service", "old")
+    monkeypatch.setattr(update, "systemctl", lambda *a: True)
+    monkeypatch.setattr(update.subprocess, "run", lambda cmd, _run=update.subprocess.run, **kw:
+                        None if cmd[0] == "systemd-sysusers" else _run(cmd, **kw))
+    state_files = lambda: {p.name: p.read_text() for p in (tmp_path / "sys/etc").iterdir()}  # noqa: E731
     monkeypatch.setattr(update, "get", lambda url: json.dumps({"sha": state["sha"]}).encode() if "/commits/" in url
                         else release(state["code"], state["lock"]))
     monkeypatch.setattr(update, "restart", lambda: state.update(restarts=state["restarts"] + 1))
     monkeypatch.setattr(update, "healthy", lambda version: state["healthy"])
+    state["files"] = state_files
     state["now"] = lambda: (root / "current").resolve().name[0]
     return state
 
 
 def _file(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
     return path
 
@@ -53,6 +62,7 @@ def _file(path, text):
 def test_good_version_is_installed_once(box):
     update.main()
     assert box["now"]() == "b" and box["restarts"] == 1
+    assert box["files"]() == {"x.service": "new", "y.conf": "y"}
     update.main()
     assert box["restarts"] == 1
 
@@ -62,6 +72,7 @@ def test_unhealthy_version_is_rolled_back_and_not_retried(box):
     with pytest.raises(SystemExit):
         update.main()
     assert box["now"]() == "a" and box["restarts"] == 2
+    assert box["files"]() == {"x.service": "old"}               # system files are put back too
     update.main()
     assert box["restarts"] == 2
     box.update(sha="c" * 40, healthy=True)          # a fixed version is taken again

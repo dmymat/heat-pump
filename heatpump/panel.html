@@ -11,7 +11,7 @@ button:disabled{opacity:.5}table{width:100%;border-collapse:collapse}td{padding:
 .dim{color:var(--dim)}code{overflow-wrap:anywhere}#msg{min-height:1.5em}
 </style>
 <h1>Контролер помпи</h1><p id="head" class="dim">Завантаження…</p><p><b id="now"></b> <span id="story"></span></p><p id="msg" role="status"></p>
-<div><button data-do="read">Опитати помпу</button><button data-do="push">Опублікувати зараз</button><button data-do="mute">Вимкнути сигнал</button></div>
+<div><button data-do="read">Опитати помпу</button><button data-do="push">Опублікувати зараз</button><button data-do="mute">Вимкнути сигнал</button><button data-do="beep">Перевірити базер</button></div>
 <form id="pair"><h2>Підключити помпу</h2>
 <p class="dim">Акаунт застосунку SmartHome (Midea), до якого привʼязана помпа. Пароль використовується один раз і не зберігається. Контролер має бути в одному Wi-Fi з помпою.</p>
 <label>Пошта <input name="account" type="email" autocomplete="off" required></label>
@@ -20,11 +20,14 @@ button:disabled{opacity:.5}table{width:100%;border-collapse:collapse}td{padding:
 <label>Опитувати помпу, секунд <input name="poll_s" type="number" min="20" max="600"></label>
 <label>Публікувати, хвилин <input name="publish_min" type="number" min="10" max="1440"></label>
 <label>Звуковий сигнал <input name="buzzer" type="checkbox"></label>
+<label>Частота базера, Гц (0, якщо базер активний) <input name="buzzer_hz" type="number" min="0" max="5000"></label>
 <label>Тиша від, година <input name="quiet_from" type="number" min="0" max="23"></label>
 <label>Тиша до, година <input name="quiet_to" type="number" min="0" max="23"></label>
 <label>Пусків компресора за годину, не більше <input name="max_starts" type="number" min="2" max="30"></label>
 <button>Зберегти</button></form>
-<h2>Доступ</h2><p>Сторінка з графіками: <a id="link"></a></p>
+<h2>Доступ</h2><p>Wi-Fi: <span id="ssid"></span>. <a href="/wifi">Змінити мережу</a></p>
+<p>Здалеку, через Tailscale: <span id="remote"></span> <a id="login" target="_blank" rel="noopener"></a><br><button id="ron">Увімкнути доступ здалеку</button></p>
+<p>Сторінка з графіками: <a id="link"></a></p>
 <p>MCP для ШІ: <code id="mcp"></code><br><span class="dim">Заголовок:</span> <code id="tok"></code></p>
 <h2>Усі значення</h2><table id="vals"></table>
 <script>
@@ -36,6 +39,8 @@ async function load(){const s=await(await fetch("/api/state")).json();
   s.last_push?"опубліковано "+new Date(s.last_push*1e3).toLocaleString("uk"):"ще не публікувалося","версія "+s.version];
  if(s.push_error)parts.push("помилка публікації: "+s.push_error);$("#head").textContent=parts.join(" · ");
  $("#vals").replaceChildren(...s.fields.filter(f=>s.values[f.key]!=null).map(f=>{const r=document.createElement("tr");for(const t of[f.label,f.unit=="0/1"?(s.values[f.key]?"так":"ні"):s.values[f.key]+" "+f.unit]){const c=document.createElement("td");c.textContent=t;r.append(c)}return r}));
+ const n=s.net;$("#ssid").textContent=n.ssid||"немає";$("#login").href=n.remote_url||"";$("#login").textContent=n.remote_url?"Увійти в Tailscale":"";
+ const ip=/^\d/.test(n.remote||"");$("#remote").textContent=ip?"http://"+n.remote:n.remote=="installing"?"встановлюю, це кілька хвилин":n.remote=="login"?"підтвердь вхід:":n.remote_error||"вимкнено";$("#ron").hidden=ip||!!n.remote;
  if(!loaded){loaded=true;for(const[k,v]of Object.entries(s.settings)){const i=$("#set")[k];i.type=="checkbox"?i.checked=v:i.value=v}
   $("#link").href=$("#link").textContent=s.link;$("#mcp").textContent=location.origin+"/mcp";$("#tok").textContent="Authorization: Bearer "+s.mcp_token}}
 function wire(form,url,body,ok){$(form).onsubmit=async e=>{e.preventDefault();const b=e.submitter;b.disabled=true;$("#msg").textContent="Зачекай…";
@@ -43,5 +48,6 @@ function wire(form,url,body,ok){$(form).onsubmit=async e=>{e.preventDefault();co
 wire("#pair","/api/pair",f=>({account:f.account.value,password:f.password.value}),"Помпу підключено.");
 wire("#set","/api/settings",f=>Object.fromEntries([...f.querySelectorAll("input")].map(i=>[i.name,i.type=="checkbox"?i.checked:+i.value])),"Збережено.");
 document.querySelectorAll("[data-do]").forEach(b=>b.onclick=async()=>{const r=await post("/api/do",{action:b.dataset.do});$("#msg").textContent=r.note+"."});
+$("#ron").onclick=async()=>{await post("/api/remote",{});$("#remote").textContent="починаю";setTimeout(load,5000)};
 load();setInterval(load,15000);
 </script></html>

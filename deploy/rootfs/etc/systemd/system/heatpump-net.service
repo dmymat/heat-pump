@@ -1,0 +1,20 @@
+[Unit]
+Description=Wi-Fi of the heat pump logger, own network if there is no other
+After=NetworkManager.service heatpump.service
+Wants=NetworkManager.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+RuntimeDirectory=heatpump-net
+RuntimeDirectoryPreserve=yes
+WorkingDirectory=/opt/heatpump/current
+Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 LC_ALL=C.UTF-8
+ExecStart=/usr/bin/python3 -m heatpump.net
+Restart=always
+RestartSec=10
+TimeoutStartSec=600
+WatchdogSec=900
+
+[Install]
+WantedBy=multi-user.target

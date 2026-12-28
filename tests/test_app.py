@@ -9,7 +9,7 @@ import aiohttp
 from test_core import cfg, wait, warm_house
 
 from emulator.pump import Server
-from heatpump import hw, ui
+from heatpump import hw, net, ui
 from heatpump.main import App
 from heatpump.web import Web
 
@@ -44,7 +44,8 @@ class FakeBus:
 STATE = {"r": {"water_out": 34, "water_in": 29, "tank_temp": 47, "outdoor_temp": -12, "zone1_target": 35, "dhw_target": 50,
                "comp_hz": 48, "mode_run": 3, "power_in": 1.62, "heat_kw": 5.4, "cop": 3.3, "room_temp": 21.0, "room_rh": 41.0},
          "online": True, "alarms": [], "today": {"kwh_in": 14.2, "kwh_out": 47.9, "cop": 3.37, "starts": 5},
-         "tz": None, "time": "14:05", "ip": "192.168.100.100", "internet": True, "last_push": T0, "version": "abc1234"}
+         "tz": None, "time": "14:05", "ip": "192.168.100.100", "internet": True, "last_push": T0, "version": "abc1234",
+         "net": {"mode": "wifi", "ssid": "Дім", "clients": 0, "error": ""}, "ap_password": "12345678"}
 
 
 def test_every_screen_reaches_the_display_unchanged():
@@ -71,6 +72,40 @@ def test_menu_and_sleep():
     page = u.page
     u.press("down")                      # wakes the screen, does not turn the page
     assert u.awake() and u.page == page
+
+
+def test_setup_page_is_open_only_from_our_own_wifi(tmp_path, monkeypatch):
+    status = {"mode": "ap", "ssid": "HeatPump", "networks": [{"ssid": "Дім", "signal": 70, "locked": True}], "error": ""}
+    monkeypatch.setattr(net, "read_status", lambda: status)
+    monkeypatch.setattr(net, "REQUEST", tmp_path / "net.json")
+
+    async def main():
+        app = App(tmp_path, "test")
+        web = Web(app)
+        await web.start(0)
+        url = "http://127.0.0.1:%d" % web.runner.addresses[0][1]
+        body = {"ssid": "Дім", "password": "correct horse"}
+        async with aiohttp.ClientSession() as s:
+            for path in ("/wifi", "/api/wifi"):         # a neighbour in the home network must log in
+                assert (await s.get(url + path)).status == 401
+            assert (await s.post(url + "/api/wifi", json=body)).status == 401
+            assert (await s.get(url + "/generate_204")).status == 404
+            monkeypatch.setattr(net, "AP_IP", "127.0.0.9")
+            r = await s.get(url + "/generate_204", allow_redirects=False)       # what a phone asks to find a login page
+            assert r.status == 302 and r.headers["Location"].endswith("/wifi")
+            assert "Wi-Fi" in await (await s.get(url + "/wifi")).text()
+            assert (await (await s.get(url + "/api/wifi")).json())["networks"][0]["ssid"] == "Дім"
+            assert (await s.post(url + "/api/wifi", json={**body, "password": "short"})).status == 400
+            assert not net.REQUEST.exists()
+            assert (await s.post(url + "/api/wifi", json=body)).status == 200
+            assert json.loads(net.REQUEST.read_text()) == {"action": "wifi", **body}
+            assert net.REQUEST.stat().st_mode & 0o077 == 0
+            for path in ("/api/state", "/api/settings"):            # the rest still needs the panel password
+                assert (await s.get(url + path, allow_redirects=False)).status in (302, 401)
+            status["mode"] = "wifi"
+            assert (await s.get(url + "/wifi")).status == 401
+        await web.runner.cleanup()
+    asyncio.run(main())
 
 
 def test_app_panel_and_mcp(tmp_path):

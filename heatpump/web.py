@@ -2,18 +2,21 @@
 import base64
 import hmac
 import json
+import logging
 from datetime import datetime
 from pathlib import Path
 
 from aiohttp import web
 
 from . import __doc__ as about
+from . import net
 from .config import EDITABLE
 from .fields import FRAMES
 from .report import field_info
 from .pump import pair
 
-PANEL = Path(__file__).parent / "panel.html"
+log = logging.getLogger("web")
+PANEL, WIFI = (Path(__file__).parent / n for n in ("panel.html", "wifi.html"))
 
 
 def _same(a, b):
@@ -47,12 +50,19 @@ class Web:
         self.site.add_routes([
             web.get("/", self.panel), web.get("/health", self.health), web.get("/api/state", self.state),
             web.post("/api/settings", self.settings), web.post("/api/pair", self.pair),
-            web.post("/api/do", self.do), web.post("/mcp", self.mcp)])
+            web.post("/api/do", self.do), web.post("/mcp", self.mcp),
+            web.get("/wifi", self.wifi_page), web.get("/api/wifi", self.wifi_state), web.post("/api/wifi", self.wifi_join),
+            web.post("/api/remote", self.remote), web.get("/{any:.*}", self.anything)])
 
     async def start(self, port):
         self.runner = web.AppRunner(self.site, access_log=None)
         await self.runner.setup()
         await web.TCPSite(self.runner, "0.0.0.0", port).start()
+        if port == 8080:
+            try:                    # plain http://heatpump.local, and phones look for a login page on port 80
+                await web.TCPSite(self.runner, "0.0.0.0", 80).start()
+            except OSError as e:
+                log.warning("port 80: %s", e)
 
     # -- access ---------------------------------------------------------------
     def _login(self, req):
@@ -64,9 +74,14 @@ class Web:
         if not _same(password, self.app.cfg["panel_password"]):
             raise web.HTTPUnauthorized(headers={"WWW-Authenticate": 'Basic realm="heat pump"'})
 
-    async def _json(self, req):
+    def _on_own_wifi(self, req):
+        """True for a phone connected to our own network. Its password is on the display, so that is the login."""
+        return self.app.net()["mode"] in ("ap", "joining") and (req.remote or "").startswith(net.AP_IP.rpartition(".")[0] + ".")
+
+    async def _json(self, req, own_wifi_ok=False):
         """Changes need a JSON body: another web site cannot send one from the user's browser."""
-        self._login(req)
+        if not (own_wifi_ok and self._on_own_wifi(req)):
+            self._login(req)
         if req.content_type != "application/json":
             raise web.HTTPUnsupportedMediaType()
         return await req.json()
@@ -77,8 +92,42 @@ class Web:
         return web.json_response({"ok": ok, "version": self.app.version}, status=200 if ok else 503)
 
     async def panel(self, req):
+        if self._on_own_wifi(req):
+            raise web.HTTPFound(f"http://{net.AP_IP}/wifi")
         self._login(req)
         return web.Response(text=PANEL.read_text(), content_type="text/html")
+
+    # -- Wi-Fi ------------------------------------------------------------------
+    async def anything(self, req):
+        """On our own network every address leads here, which makes phones open the page by themselves."""
+        if self._on_own_wifi(req):
+            raise web.HTTPFound(f"http://{net.AP_IP}/wifi")
+        raise web.HTTPNotFound()
+
+    async def wifi_page(self, req):
+        if not self._on_own_wifi(req):
+            self._login(req)
+            self.app.ask_net(action="scan")
+        return web.Response(text=WIFI.read_text(), content_type="text/html")
+
+    async def wifi_state(self, req):
+        if not self._on_own_wifi(req):
+            self._login(req)
+        s = self.app.net()
+        return web.json_response({k: s.get(k) for k in ("mode", "ssid", "networks", "error")})
+
+    async def wifi_join(self, req):
+        body = await self._json(req, own_wifi_ok=True)
+        ssid, password = str(body.get("ssid", "")), str(body.get("password", ""))
+        if error := net.check(ssid, password):
+            return web.json_response({"error": error}, status=400)
+        self.app.ask_net(action="wifi", ssid=ssid, password=password)
+        return web.json_response({"ok": True})
+
+    async def remote(self, req):
+        await self._json(req)
+        self.app.ask_net(action="remote")
+        return web.json_response({"ok": True})
 
     async def state(self, req):
         self._login(req)
@@ -86,7 +135,8 @@ class Web:
         return web.json_response({
             **self.app.status(), "fields": field_info(self.app.reading),
             "settings": {k: c[k] for k in EDITABLE}, "paired": bool(c["pump"]),
-            "link": f"{c['page']}#k={c['data_key']}" if c["page"] else "", "mcp_token": c["mcp_token"]})
+            "link": f"{c['page']}#k={c['data_key']}" if c["page"] else "", "mcp_token": c["mcp_token"],
+            "net": self.app.net()})
 
     async def settings(self, req):
         try:

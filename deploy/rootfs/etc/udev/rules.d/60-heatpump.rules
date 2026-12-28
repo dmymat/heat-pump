@@ -1,2 +1,2 @@
 SUBSYSTEM=="input", KERNEL=="event*", ATTRS{phys}=="gpio-keys/*", SYMLINK+="input/heatpump-%k", GROUP="input", MODE="0660"
-SUBSYSTEM=="leds", KERNEL=="buzzer", RUN+="/bin/chgrp input /sys/class/leds/buzzer/brightness", RUN+="/bin/chmod 0664 /sys/class/leds/buzzer/brightness"
+SUBSYSTEM=="pwm", KERNEL=="pwmchip0", ACTION=="add", RUN+="/bin/sh /opt/heatpump/current/deploy/buzzer.sh"

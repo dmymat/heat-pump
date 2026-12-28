@@ -1,3 +1,4 @@
 midea-local==15.6.0
 lupa==2.9
 smbus2==0.6.1
+segno==1.6.6

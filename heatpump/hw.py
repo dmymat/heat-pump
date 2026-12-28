@@ -12,7 +12,7 @@ from pathlib import Path
 
 log = logging.getLogger("hw")
 KEYS = {103: "up", 28: "ok", 108: "down"}      # Linux key codes set in deploy/config.txt
-BUZZER = Path("/sys/class/leds/buzzer/brightness")
+BUZZER = Path("/sys/class/pwm/pwmchip0/pwm0")   # GPIO 18; exported by the udev rule
 EVENT = struct.Struct("@llHHi")                # struct input_event
 
 
@@ -78,13 +78,29 @@ class Buttons:
                 self.on_press(KEYS[code])
 
 
-async def beep(times=3):
+def tone(hz, on):
+    """The module sounds while its input is LOW, so silence means a constantly high output (duty = period).
+
+    A passive buzzer needs a square wave of `hz`; an active one (hz = 0) needs a steady low level.
+    """
+    period = round(1e9 / (hz or 2700))
+    duty = (period // 2 if hz else 0) if on else period
+    if int((BUZZER / "duty_cycle").read_text()) > period:      # the kernel refuses duty > period
+        (BUZZER / "duty_cycle").write_text(str(period))
+    (BUZZER / "period").write_text(str(period))
+    (BUZZER / "duty_cycle").write_text(str(duty))
+
+
+async def beep(hz=2700, times=3):
     if BUZZER.exists():
-        for _ in range(times):
-            BUZZER.write_text("1")
-            await asyncio.sleep(0.12)
-            BUZZER.write_text("0")
-            await asyncio.sleep(0.15)
+        try:
+            for _ in range(times):
+                tone(hz, True)
+                await asyncio.sleep(0.12)
+                tone(hz, False)
+                await asyncio.sleep(0.15)
+        finally:
+            tone(hz, False)
 
 
 def read_dht11():

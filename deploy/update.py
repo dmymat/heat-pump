@@ -12,6 +12,7 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(os.environ.get("HP_ROOT", "/opt/heatpump"))
+SYSTEM = Path("/")
 REPO = os.environ.get("HP_REPO", "dmymat/heat-pump")
 API, CODE = "https://api.github.com", "https://codeload.github.com"
 HEALTH, WAIT_S = "http://127.0.0.1:8080/health", 600
@@ -24,8 +25,41 @@ def get(url):
         return r.read()
 
 
+def systemctl(*args):
+    return subprocess.run(["systemctl", *args]).returncode == 0
+
+
 def restart():
-    subprocess.run(["systemctl", "restart", "heatpump.service"], check=True)
+    systemctl("daemon-reload")
+    systemctl("restart", "heatpump.service", "heatpump-net.service")
+
+
+def system_files(release):
+    """Copy changed files of deploy/rootfs into the system. Returns what is needed to put the old ones back."""
+    src, undo = release / "deploy/rootfs", {}
+    for f in sorted(p for p in src.rglob("*") if p.is_file()) if src.exists() else ():
+        dest = SYSTEM / f.relative_to(src)
+        old = dest.read_bytes() if dest.exists() else None
+        if old != f.read_bytes():
+            undo[dest] = old
+            put(dest, f.read_bytes())
+    if undo:
+        log.info("system files changed: %s", ", ".join(d.name for d in undo))
+        subprocess.run(["systemd-sysusers", "heatpump.conf"])
+        systemctl("daemon-reload")
+        systemctl("enable", *(release / "deploy/units").read_text().split())
+    return undo
+
+
+def put(dest, data):
+    if data is None:
+        dest.unlink(missing_ok=True)
+        return
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_name(dest.name + ".heatpump-new")
+    tmp.write_bytes(data)
+    tmp.chmod(0o644)
+    tmp.replace(dest)
 
 
 def healthy(version):
@@ -34,7 +68,7 @@ def healthy(version):
         time.sleep(10)
         try:
             state = json.loads(get(HEALTH))
-            if state["ok"] and state["version"] == version:
+            if state["ok"] and state["version"] == version and systemctl("is-active", "--quiet", "heatpump-net.service"):
                 return True
         except (OSError, ValueError):
             pass
@@ -92,6 +126,7 @@ def main():
     except (subprocess.SubprocessError, ValueError) as e:
         bad.write_text(sha)
         sys.exit(f"{sha[:7]} rejected: {e}")
+    undo = system_files(dest)
     point("current", dest.relative_to(ROOT))
     restart()
     if healthy(sha[:7]):
@@ -99,6 +134,8 @@ def main():
         cleanup({old, sha})
         return
     bad.write_text(sha)
+    for path, data in undo.items():
+        put(path, data)
     point("current", Path("releases") / old)
     restart()
     sys.exit(f"{sha[:7]} was not healthy, went back to {old[:7]}")

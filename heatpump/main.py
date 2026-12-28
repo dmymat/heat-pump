@@ -1,6 +1,7 @@
 """Starts everything and runs the one-minute cycle."""
 import argparse
 import asyncio
+import json
 import logging
 import os
 import signal
@@ -10,7 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from . import explain, hw, report
+from . import explain, hw, net, report
 from .alarms import Alarms
 from .clock import Clock, mono
 from .config import Config
@@ -21,12 +22,6 @@ from .web import Web
 
 log = logging.getLogger("main")
 REBOOT = Path("/run/heatpump/reboot")
-
-
-def sd_notify(text):
-    if addr := os.environ.get("NOTIFY_SOCKET"):
-        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
-            s.sendto(text.encode(), "\0" + addr[1:] if addr[0] == "@" else addr)
 
 
 def my_ip():
@@ -55,6 +50,16 @@ class App:
         c = self.cfg
         self.publisher = Publisher(self.store, self.dir / "publish.git", c["remote"], c["data_key"],
                                    c["ssh_key"]) if c["remote"] else None
+
+    # -- network helper, a separate root service --------------------------------
+    def net(self):
+        return net.read_status()
+
+    def ask_net(self, **request):
+        tmp = net.REQUEST.with_suffix(".tmp")
+        tmp.touch(0o600)
+        tmp.write_text(json.dumps(request))
+        tmp.replace(net.REQUEST)
 
     # -- state shown to people and AI ------------------------------------------
     def healthy(self):
@@ -85,6 +90,11 @@ class App:
         if item == "mute":
             self.alarms.muted.update(self.active)
             return "Сигнал вимкнено"
+        if item == "beep":
+            asyncio.ensure_future(hw.beep(self.cfg["buzzer_hz"]))
+            return "Пищу"
+        if item == "password":
+            return self.cfg["panel_password"]
         if item == "read" and self.pump:
             self.pump.refresh()
             return "Опитую помпу"
@@ -127,7 +137,7 @@ class App:
             self.cfg.save()
         await self._maybe_beep(now)
         self.loop_at, self.cycles = time.monotonic(), self.cycles + 1
-        sd_notify("WATCHDOG=1")
+        net.sd_notify("WATCHDOG=1")
 
     def quiet(self, now):
         a, b = self.cfg["quiet_from"], self.cfg["quiet_to"]
@@ -138,7 +148,7 @@ class App:
         if (self.cfg["buzzer"] and now and not self.quiet(now) and self.alarms.loud(self.active)
                 and time.monotonic() >= self.beep_at):
             self.beep_at = time.monotonic() + 600   # a reminder every ten minutes, not a siren
-            await hw.beep()
+            await hw.beep(self.cfg["buzzer_hz"])
 
     async def main_loop(self):
         await asyncio.sleep(5)
@@ -177,11 +187,11 @@ class App:
 
     async def ui_loop(self):
         while True:
-            alarm = bool(self.alarms.loud(self.active))
-            on = self.ui.awake(alarm)
+            state = self.ui_state()
+            on = self.ui.awake(bool(self.alarms.loud(self.active)) or state["net"]["mode"] in ("ap", "joining"))
             try:
                 if on:
-                    self.oled.show(self.ui.draw(self.ui_state()))
+                    self.oled.show(self.ui.draw(state))
                 self.oled.power(on)
             except OSError as e:                      # a loose wire must not stop the logger
                 log.warning("display: %s", e)
@@ -198,7 +208,7 @@ class App:
                 "today": self.today(), "tz": self.tz,
                 "time": datetime.fromtimestamp(now, self.tz).strftime("%H:%M") if now else "--:--",
                 "ip": my_ip(), "internet": self.clock.online, "last_push": self.store.get("last_push"),
-                "version": self.version}
+                "version": self.version, "net": self.net(), "ap_password": self.cfg["ap_password"]}
 
     async def run(self):
         from .ui import Ui
@@ -216,7 +226,7 @@ class App:
             jobs.append(self.ui_loop())
         if self.buttons:
             self.buttons.start()
-        sd_notify("READY=1")
+        net.sd_notify("READY=1")
         tasks = [asyncio.create_task(j) for j in jobs]
         stop = asyncio.Event()
         for sig in (signal.SIGTERM, signal.SIGINT):

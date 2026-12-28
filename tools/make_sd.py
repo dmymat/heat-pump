@@ -1,13 +1,15 @@
 """Makes the microSD card for the Raspberry Pi Zero W. Run on the PC:  python3 tools/make_sd.py
 
-Asks for Wi-Fi once and keeps the answers in secrets/ (never committed). Erases the chosen card.
+Erases the chosen card. Wi-Fi is not asked here: the Raspberry opens its own network "HeatPump"
+and asks there. Keys and passwords are made once and kept in secrets/ (never committed).
 """
 import argparse
-import getpass
+import base64
 import hashlib
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -23,7 +25,6 @@ REPO, PAGE = "dmymat/heat-pump", "https://dmymat.github.io/heat-pump/"
 IMAGES = "https://downloads.raspberrypi.com/raspios_lite_armhf/images/"
 SECRETS = ROOT / "secrets"
 CACHE = Path.home() / ".cache/heatpump"
-UNITS = ("heatpump.service", "heatpump-setup.service", "heatpump-reboot.path", "heatpump-update.timer")
 
 
 def run(*cmd, **kw):
@@ -34,31 +35,16 @@ def out(*cmd):
     return run(*cmd, stdout=subprocess.PIPE).stdout.strip()
 
 
-# -- answers ------------------------------------------------------------------
-def psk(ssid, password):
-    """Wi-Fi key derived from the password, so the card does not hold the password itself."""
-    return hashlib.pbkdf2_hmac("sha1", password.encode(), ssid.encode(), 4096, 32).hex()
-
-
+# -- keys -------------------------------------------------------------------------
 def settings():
     f = SECRETS / "settings.json"
     s = json.loads(f.read_text()) if f.exists() else {}
-    if "wifi" not in s:
-        print("Wi-Fi мережі, до яких підключатися (2,4 ГГц). Порожня назва завершує список.")
-        s["wifi"] = {}
-        while ssid := input("Назва мережі: ").strip():
-            while not 8 <= len(pw := getpass.getpass("Пароль (не видно під час введення): ")) <= 63:
-                print("Пароль Wi-Fi має від 8 до 63 символів.")
-            s["wifi"][ssid] = psk(ssid, pw)
-        if not s["wifi"]:
-            sys.exit("Без Wi-Fi контролер не працюватиме.")
-        s["country"] = (input("Країна, де стоїть помпа, дві літери [PL]: ").strip() or "PL").upper()
-        s["tz"] = input("Часовий пояс [Europe/Warsaw]: ").strip() or "Europe/Warsaw"
-        s["tailscale"] = getpass.getpass("Ключ Tailscale для доступу здалеку (Enter, якщо не треба): ").strip()
-    if "data_key" not in s:
-        import base64
-        s["data_key"] = base64.urlsafe_b64encode(os.urandom(32)).decode().rstrip("=")
-        s["mcp_token"], s["panel_password"] = os.urandom(18).hex(), os.urandom(5).hex()
+    for key, new in {"country": lambda: "PL", "tz": lambda: "Europe/Warsaw",
+                     "data_key": lambda: base64.urlsafe_b64encode(os.urandom(32)).decode().rstrip("="),
+                     "mcp_token": lambda: secrets.token_hex(18), "panel_password": lambda: secrets.token_hex(4),
+                     "ap_password": lambda: f"{secrets.randbelow(10**8):08}"}.items():
+        if key not in s:
+            s[key] = new()
     SECRETS.mkdir(mode=0o700, exist_ok=True)
     f.touch(0o600)
     f.write_text(json.dumps(s, indent=1, ensure_ascii=False))
@@ -114,13 +100,13 @@ def cards():
     return good
 
 
-def choose_card():
+def choose_card(answer):
     found = cards()
     if not found:
         sys.exit("Картку не знайдено. Встав microSD і запусти ще раз.")
     for d in found:
         print(f"  {d['path']}  {d['size'] / 1e9:.0f} ГБ  {d['model'] or ''}")
-    answer = input("Усе на картці буде стерто. Введи її шлях повністю, щоб підтвердити: ").strip()
+    answer = answer or input("Усе на картці буде стерто. Введи її шлях повністю, щоб підтвердити: ").strip()
     match = [d for d in found if d["path"] == answer]
     if not match:
         sys.exit("Скасовано.")
@@ -163,15 +149,12 @@ def staging(tmp, s):
     state.mkdir(parents=True)
     for name in ("deploy_key", "known_hosts"):
         shutil.copy(SECRETS / name, state / name)
-    conf = {"data_key": s["data_key"], "mcp_token": s["mcp_token"], "panel_password": s["panel_password"], "tz": s["tz"],
+    conf = {"data_key": s["data_key"], "mcp_token": s["mcp_token"], "panel_password": s["panel_password"],
+            "ap_password": s["ap_password"], "tz": s["tz"],
             "remote": f"git@github.com:{REPO}.git", "page": PAGE, "ssh_key": "/var/lib/heatpump/deploy_key"}
     (state / "config.json").write_text(json.dumps(conf, indent=1))
     for f in state.iterdir():
         f.chmod(0o600)
-    if s.get("tailscale"):
-        f = root / "etc/heatpump-tailscale.key"
-        f.touch(0o600)
-        f.write_text(s["tailscale"])
 
     # JSON is valid YAML, so names with any characters are quoted correctly
     user = {"name": "heat", "groups": "users,adm,sudo,i2c,input,gpio,netdev", "shell": "/bin/bash", "lock_passwd": True,
@@ -179,9 +162,8 @@ def staging(tmp, s):
     (boot / "user-data").write_text("#cloud-config\n" + json.dumps(
         {"hostname": "heatpump", "manage_etc_hosts": True, "timezone": s["tz"], "users": [user], "enable_ssh": True,
          "ssh_pwauth": False}, indent=1, ensure_ascii=False) + "\n")
-    (boot / "network-config").write_text(json.dumps({"network": {"version": 2, "wifis": {"wlan0": {
-        "dhcp4": True, "optional": True, "regulatory-domain": s["country"],
-        "access-points": {k: {"password": v} for k, v in s["wifi"].items()}}}}}, indent=1, ensure_ascii=False) + "\n")
+    # Wi-Fi belongs to heatpump/net.py, cloud-init must not touch it
+    (boot / "network-config").write_text('{"network": {"config": "disabled"}}\n')
     return root, boot
 
 
@@ -201,11 +183,14 @@ def customise(dev, s):
             run("sudo", "cp", boot / "user-data", boot / "network-config", mnt / "boot/firmware/")
             run("sudo", "tee", "-a", mnt / "boot/firmware/config.txt", input=(ROOT / "deploy/config.txt").read_text(),
                 stdout=subprocess.DEVNULL)
+            line = (mnt / "boot/firmware/cmdline.txt").read_text().strip()
+            run("sudo", "tee", mnt / "boot/firmware/cmdline.txt", stdout=subprocess.DEVNULL,
+                input=f"{line} cfg80211.ieee80211_regdom={s['country']}\n")
             run("sudo", "systemd-sysusers", f"--root={mnt}", "heatpump.conf")
             uid, gid = re.search(r"^heatpump:x:(\d+):(\d+):", (mnt / "etc/passwd").read_text(), re.M).groups()
             run("sudo", "chown", "-R", f"{uid}:{gid}", mnt / "var/lib/heatpump")
             run("sudo", "chmod", "700", mnt / "var/lib/heatpump")
-            run("sudo", "systemctl", f"--root={mnt}", "--quiet", "enable", *UNITS)
+            run("sudo", "systemctl", f"--root={mnt}", "--quiet", "enable", *(ROOT / "deploy/units").read_text().split())
             run("sudo", "sync", "-f", mnt)
         finally:
             run("sudo", "umount", "-R", mnt)
@@ -214,6 +199,7 @@ def customise(dev, s):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--test-image", type=Path, help="put our files into this image file instead of a card")
+    p.add_argument("--card", metavar="/dev/sdX", help="erase this card without asking")
     a = p.parse_args()
     s = settings()
     keys(offline=bool(a.test_image))
@@ -225,12 +211,13 @@ def main():
             run("sudo", "losetup", "-d", dev)
         return
     img = image()
-    dev = choose_card()
+    dev = choose_card(a.card)
     write(img, dev)
     customise(dev, s)
-    print(f"\nГотово, картку можна виймати.\nСторінка:       {PAGE}#k={s['data_key']}\n"
-          f"Панель:         http://heatpump:8080 (пароль {s['panel_password']})\n"
-          f"Токен для ШІ:   {s['mcp_token']}\nSSH:            ssh -i secrets/admin_key heat@heatpump")
+    print(f"\nГотово, картку можна виймати.\nWi-Fi:          HeatPump, пароль {s['ap_password']}, далі http://10.42.0.1\n"
+          f"Панель:         http://heatpump.local (пароль {s['panel_password']})\n"
+          f"Сторінка:       {PAGE}#k={s['data_key']}\n"
+          f"Токен для ШІ:   {s['mcp_token']}\nSSH:            ssh -i secrets/admin_key heat@heatpump.local")
 
 
 if __name__ == "__main__":

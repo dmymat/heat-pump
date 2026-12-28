@@ -1,0 +1,34 @@
+<!doctype html><html lang="uk"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wi-Fi для контролера помпи</title>
+<style>
+:root{color-scheme:light dark;--line:light-dark(#ddd,#333);--dim:light-dark(#666,#9c9c9c);--accent:light-dark(#257de0,#338ced)}
+body{font:17px/1.45 system-ui,sans-serif;max-width:28rem;margin:0 auto;padding:1.25rem}h1{font-size:1.4rem;margin:.2rem 0}
+.net{display:flex;justify-content:space-between;gap:1rem;padding:.7rem .2rem;border-bottom:1px solid var(--line);cursor:pointer}
+.net input{margin-right:.6rem}.dim{color:var(--dim)}input[type=password],input[type=text]{font:inherit;width:100%;box-sizing:border-box;padding:.6rem;border:1px solid var(--line);border-radius:6px;background:transparent;color:inherit}
+button{font:inherit;width:100%;padding:.7rem;border:0;border-radius:6px;background:var(--accent);color:#fff;margin-top:1rem}button:disabled{opacity:.5}
+label.f{display:block;margin-top:1rem}#msg{min-height:1.5em;font-weight:600}
+</style>
+<h1>До якого Wi-Fi підключити контролер?</h1><p class="dim">Вибирай ту мережу, до якої підключена помпа.</p>
+<p id="msg" role="status"></p>
+<form id="f"><div id="list">Шукаю мережі…</div>
+<label class="net"><span><input type="radio" name="ssid" value="">Інша мережа</span></label>
+<label class="f" id="other" hidden>Назва мережі <input type="text" name="name" autocomplete="off" autocapitalize="off"></label>
+<label class="f">Пароль Wi-Fi <input type="password" name="password" autocomplete="off"></label>
+<label><input type="checkbox" id="show"> показати пароль</label>
+<button>Підключити</button></form>
+<script>
+const $=s=>document.querySelector(s),f=$("#f");let names="";
+async function load(){let s;try{s=await(await fetch("/api/wifi")).json()}catch{return}
+ if(s.error)$("#msg").textContent=s.error;else if(s.mode=="wifi")$("#msg").textContent="Підключено до «"+s.ssid+"».";
+ const now=JSON.stringify(s.networks);if(now==names||f.ssid&&f.password.value)return;names=now;
+ $("#list").replaceChildren(...s.networks.map(n=>{const l=document.createElement("label"),a=document.createElement("span"),i=document.createElement("input"),b=document.createElement("span");
+  l.className="net";i.type="radio";i.name="ssid";i.value=n.ssid;a.append(i,n.ssid);b.className="dim";b.textContent=(n.signal>65?"сильний":n.signal>40?"середній":"слабкий")+(n.locked?"":", без пароля");l.append(a,b);return l}));
+ if(!s.networks.length)$("#list").textContent="Мереж не знайдено. Введи назву сам.";}
+f.onchange=()=>{$("#other").hidden=f.ssid.value!=="" ;};
+$("#show").onchange=e=>f.password.type=e.target.checked?"text":"password";
+f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector("button");b.disabled=true;
+ try{const r=await fetch("/api/wifi",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ssid:f.ssid.value||f.name.value.trim(),password:f.password.value})});const j=await r.json();
+ $("#msg").textContent=j.error||"Підключаюся. Мережа HeatPump зникне, це нормально. Результат дивись на дисплеї. Якщо пароль не підійде, HeatPump за хвилину зʼявиться знову."}
+ catch{$("#msg").textContent="Немає звʼязку з контролером."}b.disabled=false};
+load();setInterval(load,4000);
+</script></html>
