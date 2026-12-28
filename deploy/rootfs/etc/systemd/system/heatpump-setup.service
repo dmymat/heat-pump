@@ -1,0 +1,15 @@
+[Unit]
+Description=Install what the system image lacks (first boot only)
+ConditionPathExists=!/var/lib/heatpump-setup.done
+Wants=network-online.target
+After=network-online.target cloud-final.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/heatpump/current/deploy/first_boot.sh
+Restart=on-failure
+RestartSec=120
+
+[Install]
+WantedBy=multi-user.target

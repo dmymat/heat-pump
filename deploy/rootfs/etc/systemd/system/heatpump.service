@@ -1,0 +1,26 @@
+[Unit]
+Description=Heat pump logger
+After=network.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+User=heatpump
+StateDirectory=heatpump
+StateDirectoryMode=0700
+RuntimeDirectory=heatpump
+WorkingDirectory=/opt/heatpump/current
+EnvironmentFile=/opt/heatpump/current/release.env
+Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -m heatpump.main
+Restart=always
+RestartSec=10
+TimeoutStartSec=300
+WatchdogSec=1200
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

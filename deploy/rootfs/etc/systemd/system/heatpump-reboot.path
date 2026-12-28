@@ -1,0 +1,8 @@
+[Unit]
+Description=Reboot when the heat pump menu asks for it
+
+[Path]
+PathExists=/run/heatpump/reboot
+
+[Install]
+WantedBy=multi-user.target

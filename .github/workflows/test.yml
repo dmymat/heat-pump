@@ -1,0 +1,20 @@
+name: test
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+concurrency: release
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements.txt pytest
+      - run: python -m pytest -q tests
+      # The Raspberry installs only this branch, so an untested version never reaches it.
+      - run: git push --force origin HEAD:refs/heads/release

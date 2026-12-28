@@ -1,0 +1,6 @@
+[Unit]
+Description=Reboot asked from the heat pump menu
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl reboot

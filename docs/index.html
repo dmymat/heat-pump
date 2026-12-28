@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; connect-src 'self' https://raw.githubusercontent.com; base-uri 'none'; form-action 'none'">
+<title>Теплова помпа</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="gate" hidden>
+  <h1>Теплова помпа</h1>
+  <p>Дані зашифровано. Щоб їх побачити, встав ключ.</p>
+  <form id="keyform">
+    <label for="key">Ключ</label>
+    <div class="row"><input id="key" type="password" autocomplete="current-password" spellcheck="false" required><button>Відкрити</button></div>
+    <p id="gatemsg" role="alert"></p>
+  </form>
+  <p class="dim">Ключа немає? <a href="#demo" id="demolink">Подивитися приклад</a> з вигаданими даними.</p>
+</main>
+<main id="app" hidden>
+  <header>
+    <div><h1 id="state"></h1><p id="story"></p><p id="fresh" class="dim"></p></div>
+    <button id="leave" class="quiet"></button>
+  </header>
+  <p id="demonote" class="note" hidden>Це приклад: дані згенерував емулятор, не справжня помпа.</p>
+  <div id="alerts"></div>
+  <section id="tiles" class="tiles" aria-label="Зараз"></section>
+  <details class="how">
+    <summary>Як працює теплова помпа, коротко</summary>
+    <p>Помпа не робить тепло зі струму, як тен, а переносить його. Надворі навіть у мороз є тепло: вентилятор жене повітря через зовнішній блок, фреон забирає це тепло, компресор стискає фреон, і той стає гарячим. Далі тепло переходить у воду в трубах опалення.</p>
+    <p>Струм потрібен лише на компресор і насоси. Тому з 1 кВт·год струму виходить 3–4 кВт·год тепла. Це число і є <b>вигода</b>, у документах її звуть COP. Тен завжди має 1.</p>
+    <p>Що <b>тепліше надворі</b> і що <b>прохолодніша вода в трубах</b>, то більша вигода. Тому найекономніше гріти довго й ледь теплою водою, а не коротко й гарячою.</p>
+    <p>У мороз зовнішній блок береться льодом. Раз на годину чи дві помпа його топить: кілька хвилин іде пара, це нормально.</p>
+  </details>
+  <section>
+    <div class="bar"><h2>Як працювала</h2><label>Період <select id="period"></select></label></div>
+    <div id="charts"></div>
+    <div class="bar"><h3>Будь-який параметр</h3><label class="grow">Параметр <select id="any"></select></label></div>
+    <div id="anychart"></div>
+    <details id="hourly"><summary>Таблиця по годинах</summary><div class="scroll"></div></details>
+  </section>
+  <section>
+    <h2>По днях</h2>
+    <div id="hints"></div>
+    <div id="daily"></div>
+    <div class="scroll" id="daytable"></div>
+  </section>
+  <section><h2>Події за 30 днів</h2><div class="scroll" id="events"></div></section>
+  <section>
+    <h2>Усі параметри зараз</h2>
+    <div id="all"></div>
+  </section>
+  <section>
+    <h2>Завантажити</h2>
+    <div class="row"><button id="csv">CSV за вибраний період</button><button id="json">Усе для ШІ, JSON</button></div>
+    <p id="dlmsg" class="dim" role="status"></p>
+  </section>
+</main>
+<noscript>Для розшифрування потрібен JavaScript.</noscript>
+<script src="app.js" type="module"></script>
+</body>
+</html>

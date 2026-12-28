@@ -1,0 +1,6 @@
+__pycache__/
+.pytest_cache/
+secrets/
+*.img
+*.img.xz
+data/

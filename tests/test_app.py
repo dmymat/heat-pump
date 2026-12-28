@@ -1,0 +1,158 @@
+import asyncio
+import base64
+import json
+import os
+import time
+from datetime import datetime, timedelta
+
+import aiohttp
+from test_core import cfg, wait, warm_house
+
+from emulator.pump import Server
+from heatpump import hw, ui
+from heatpump.main import App
+from heatpump.web import Web
+
+T0 = 1_767_000_000
+
+
+class FakeBus:
+    """Keeps display memory like an SH1106 so the picture can be read back."""
+
+    def __init__(self):
+        self.mem, self.page, self.col, self.on = [bytearray(132) for _ in range(8)], 0, 0, False
+
+    def write_byte_data(self, addr, reg, c):
+        if 0xB0 <= c <= 0xB7:
+            self.page = c & 7
+        elif c < 0x10:
+            self.col = self.col & 0xF0 | c
+        elif c < 0x20:
+            self.col = self.col & 0x0F | (c & 15) << 4
+        elif c in (0xAE, 0xAF):
+            self.on = c == 0xAF
+
+    def write_i2c_block_data(self, addr, reg, data):
+        assert len(data) <= 32
+        self.mem[self.page][self.col:self.col + len(data)] = bytes(data)
+        self.col += len(data)
+
+    def picture(self):
+        return [sum(self.mem[p][x + 2] << 8 * p for p in range(8)) for x in range(128)]
+
+
+STATE = {"r": {"water_out": 34, "water_in": 29, "tank_temp": 47, "outdoor_temp": -12, "zone1_target": 35, "dhw_target": 50,
+               "comp_hz": 48, "mode_run": 3, "power_in": 1.62, "heat_kw": 5.4, "cop": 3.3, "room_temp": 21.0, "room_rh": 41.0},
+         "online": True, "alarms": [], "today": {"kwh_in": 14.2, "kwh_out": 47.9, "cop": 3.37, "starts": 5},
+         "tz": None, "time": "14:05", "ip": "192.168.100.100", "internet": True, "last_push": T0, "version": "abc1234"}
+
+
+def test_every_screen_reaches_the_display_unchanged():
+    oled, u = hw.Oled(bus=FakeBus()), ui.Ui(lambda item: "OK")
+    seen = set()
+    for _ in u.PAGES:
+        img = u.draw(STATE)
+        oled.show(img)
+        assert oled.bus.picture() == img.cols and any(img.cols)
+        seen.add(tuple(img.cols))
+        u.press("down")
+    assert len(seen) == len(u.PAGES) and u.page == 0
+    u.draw({**STATE, "r": {}, "online": False, "today": {}, "last_push": None})   # nothing known yet
+
+
+def test_menu_and_sleep():
+    done = []
+    u = ui.Ui(lambda item: done.append(item) or "Alarm muted")
+    u.press("ok")
+    u.press("ok")
+    assert done == ["mute"] and u.menu is None
+    u.touched -= ui.SLEEP_S + 1
+    assert not u.awake() and u.awake(alarm=True)
+    page = u.page
+    u.press("down")                      # wakes the screen, does not turn the page
+    assert u.awake() and u.page == page
+
+
+def test_app_panel_and_mcp(tmp_path):
+    async def go():
+        srv = Server(warm_house())
+        port = await srv.start(port=0)
+        app = App(tmp_path, "test")
+        app.cfg["poll_s"] = 20
+        app.clock.ask = lambda server: T0 + time.monotonic()
+        await app.clock.check()
+        web = Web(app)
+        await web.start(0)
+        url = "http://127.0.0.1:%d" % web.runner.addresses[0][1]
+        await app.use_pump(cfg(port))
+        await wait(lambda: 0x10 in app.pump.frames)
+        await app.cycle()
+        await app.cycle()
+        assert app.healthy() and app.store.last()[1]["outdoor_temp"] is not None
+
+        basic = {"Authorization": "Basic " + base64.b64encode(b"x:" + app.cfg["panel_password"].encode()).decode()}
+        token = {"Authorization": "Bearer " + app.cfg["mcp_token"]}
+        async with aiohttp.ClientSession() as s:
+            for path in ("/", "/api/state"):
+                assert (await s.get(url + path)).status == 401
+                assert (await s.get(url + path, headers=basic)).status == 200
+            assert (await s.get(url + "/health")).status == 200
+            state = await (await s.get(url + "/api/state", headers=basic)).json()
+            assert state["pump_online"] and app.cfg["pump"]["key"] not in json.dumps(state)
+            r = await s.post(url + "/api/settings", headers=basic, json={"poll_s": 30, "buzzer": False})
+            assert r.status == 200 and app.cfg["poll_s"] == 30 == app.pump.poll_s
+            for bad in ({"poll_s": 1}, {"poll_s": "30"}, {"data_key": "x"}):
+                assert (await s.post(url + "/api/settings", headers=basic, json=bad)).status == 400
+            r = await s.post(url + "/api/settings", headers=basic, data='{"poll_s": 40}')   # form-like cross-site request
+            assert r.status == 415 and app.cfg["poll_s"] == 30
+
+            async def call(method, params=None, headers=token):
+                r = await s.post(url + "/mcp", headers=headers, json={"jsonrpc": "2.0", "id": 1, "method": method,
+                                                                    "params": params or {}})
+                return r.status, (await r.json() if r.status == 200 else None)
+
+            async def tool(name, **args):
+                res = (await call("tools/call", {"name": name, "arguments": args}))[1]["result"]
+                return res["isError"], res["content"][0]["text"]
+
+            assert (await call("initialize", headers={}))[0] == 401
+            assert (await call("initialize"))[1]["result"]["serverInfo"]["name"] == "heat-pump"
+            tools = (await call("tools/list"))[1]["result"]["tools"]
+            assert all(t["annotations"]["readOnlyHint"] for t in tools)
+            simple = {t["name"] for t in tools if not t["inputSchema"]["required"]}
+            for name in simple:
+                bad, text = await tool(name)
+                assert not bad and json.loads(text) is not None, name
+            now = datetime.fromtimestamp(app.clock.now(), app.tz)
+            day = {"start": (now - timedelta(hours=1)).isoformat(), "end": (now + timedelta(hours=1)).isoformat()}
+            bad, text = await tool("get_history", **day, step_min=120, fields=["outdoor_temp"])
+            assert not bad and len(json.loads(text)["rows"]) == 1
+            assert (await tool("get_history", start="2020-01-01", end="2025-01-01", fields=["cop"], step_min=1))[0]
+            assert (await tool("get_history", **day, fields=["nope"]))[0]
+            assert "error" in (await call("no/such"))[1]
+        assert oct((tmp_path / "config.json").stat().st_mode & 0o777) == "0o600"
+        await app.pump.stop()
+        await web.runner.cleanup()
+        await srv.stop()
+    asyncio.run(go())
+
+
+def test_buttons_from_kernel_events(tmp_path):
+    async def go():
+        got, r = [], tmp_path / "b0-event"
+        os.mkfifo(r)
+        keep = os.open(r, os.O_RDWR)
+        b = hw.Buttons(got.append, str(tmp_path / "b*-event"))
+        b.start()
+        for code, value in ((103, 1), (103, 0), (28, 1), (30, 1), (108, 1)):
+            os.write(keep, hw.EVENT.pack(0, 0, 1, code, value) + hw.EVENT.pack(0, 0, 0, 0, 0))
+        await asyncio.sleep(0.1)
+        assert got == ["up", "ok", "down"]
+        asyncio.get_running_loop().remove_reader(b.files[0])
+    asyncio.run(go())
+
+
+def test_quiet_hours(tmp_path):
+    app = App(tmp_path)
+    noon, night = 1_767_009_600, 1_767_052_800      # 13:00 and 01:00 in Warsaw
+    assert not app.quiet(noon) and app.quiet(night)

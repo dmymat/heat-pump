@@ -1,0 +1,21 @@
+# Exact files for Raspberry Pi Zero W (ARMv6, Python 3.13). Made by tools/lock.sh
+https://files.pythonhosted.org/packages/bc/8a/340a1555ae33d7354dbca4faa54948d76d89a27ceef032c8c3bc661d003e/aiofiles-25.1.0-py3-none-any.whl abe311e527c862958650f9438e859c1fa7568a141b22abcd015e120e86a85695
+https://files.pythonhosted.org/packages/71/43/1947f06babed6b3f1d7f38b0c767f52df66bfb2bc10b468c4a7de9eceff2/aiohappyeyeballs-2.7.1-py3-none-any.whl 9243213661e29250eb41368e5daa826fc017156c3b8a11440826b2e3ed376472
+https://www.piwheels.org/simple/aiohttp/aiohttp-3.14.5-cp313-cp313-linux_armv6l.whl bcaf2ace3ce072d581992fd96c6a4a46e140e129c9a640e7504a85a6c2e1ab9d
+https://files.pythonhosted.org/packages/fb/76/641ae371508676492379f16e2fa48f4e2c11741bd63c48be4b12a6b09cba/aiosignal-1.4.0-py3-none-any.whl 053243f8b92b990551949e63930a839ff0cf0b0ebbe0597b0f3fb19e1a0fe82e
+https://files.pythonhosted.org/packages/a9/16/7757fb84c819accc7d7e9af5291b261e4abb8627ee040f99e7d35ef2457a/anyio-4.16.0-py3-none-any.whl c66ae634e0b8228396b801741beb3294326d4b6102f7bba4041c0dfb58c29026
+https://files.pythonhosted.org/packages/64/b4/17d4b0b2a2dc85a6df63d1157e028ed19f90d4cd97c36717afef2bc2f395/attrs-26.1.0-py3-none-any.whl c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309
+https://files.pythonhosted.org/packages/d4/19/0b6647bf5e331521e55d2b63bfbdc210bd9cd605189273f03614a05f702d/colorlog-6.12.0-py3-none-any.whl 30d392604e9110045a2c2aeefc27d7a017abbab63f3a8aee594eac0801df784e
+https://files.pythonhosted.org/packages/07/6c/aa3f2f849e01cb6a001cd8554a88d4c77c5c1a31c95bdf1cf9301e6d9ef4/defusedxml-0.7.1-py2.py3-none-any.whl a352e7e428770286cc899e2542b6cdaedb2b4953ff269a210103ec58f6198a61
+https://www.piwheels.org/simple/frozenlist/frozenlist-1.8.0-cp313-cp313-linux_armv6l.whl f5ad78ea96d5a99be273c26ca6fc1005b434f664b7d3e6a9e3c9ca8af6d90a9c
+https://files.pythonhosted.org/packages/30/a7/caf58945e4b58d65a2e1600a58874c054186ed409c4ea39de423a0862dcb/idna-3.22-py3-none-any.whl 31a31af1332d71003834bba75d6ace36b5c68932a27e803d745d3fb0e78988e4
+https://files.pythonhosted.org/packages/9c/1f/19ebc343cc71a7ffa78f17018535adc5cbdd87afb31d7c34874680148b32/ifaddr-0.2.0-py3-none-any.whl 085e0305cfe6f16ab12d72e2024030f5d52674afad6911bb1eee207177b8a748
+https://www.piwheels.org/simple/lupa/lupa-2.9-cp313-cp313-linux_armv6l.whl fe833748d1853981e8a1f88194e4b3cf20ac02bb64fd2895c0c9c9a39192c29c
+https://files.pythonhosted.org/packages/f8/c7/d5cb2adbe1e20adde8a652e8c40afb6275745d63bec6e6203f09a765e434/midea_local-15.6.0-py3-none-any.whl fa07ba8ad73ec41808449ae8e09dd1ccf498bf5b33ff77f35b1631d93f3b9a0e
+https://www.piwheels.org/simple/multidict/multidict-7.3.0-cp313-cp313-linux_armv6l.whl 868b4c0c11ecb28826f4a95e5f4dc62b2ebeea546c05d738c47cb87509d5b398
+https://files.pythonhosted.org/packages/f3/6a/0fa5bfa0587d7d9285b6d07bfbd1b27bd73cfd934119bd58998e77550c4d/platformdirs-4.16.0-py3-none-any.whl b1e850499b77dd0c1d949a34c72f54efa964c59e66eb94bcc9ea05ceeb33dc18
+https://www.piwheels.org/simple/propcache/propcache-0.5.4-cp313-cp313-linux_armv6l.whl 1507cb76badae9518665510ce2c5bcd89e110bc9f6007f5e9833afcba861362d
+https://www.piwheels.org/simple/pycryptodome/pycryptodome-4.8.1-cp39-abi3-linux_armv6l.whl 8d5087802fd9c75c1cbf24bc4bd7d51949db6c5057ffcc92dcfa5a2bd76851d1
+https://files.pythonhosted.org/packages/96/f2/c78a68bd739ac8fc608747cff73a4db3b19f3135658ed4e64374f6425cbf/smbus2-0.6.1-py2.py3-none-any.whl 650feeb27ca0ed58b07db4c10201c2a662c41305b7bf6e5fab9d888056f48180
+https://files.pythonhosted.org/packages/49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/typing_extensions-4.16.0-py3-none-any.whl 481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8
+https://www.piwheels.org/simple/yarl/yarl-1.25.1-cp313-cp313-linux_armv6l.whl 52f355713c3bbb0b5a36443bea36f3d4fd44d37ebd24e3e1e27a828dc7691411
