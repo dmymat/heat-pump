@@ -19,6 +19,7 @@ AP, AP_SSID, AP_IP, DEV = "heatpump-ap", "HeatPump", "10.42.0.1", "wlan0"
 STATUS = Path("/run/heatpump-net/status.json")
 REQUEST = Path("/run/heatpump/net.json")
 CONFIG = Path("/var/lib/heatpump/config.json")
+LOG_COPY = Path("/boot/firmware/heatpump-log.txt")     # readable on any PC if nothing else works
 WAIT_NEW, WAIT_KNOWN = 20, 150      # seconds without Wi-Fi before our own network opens; a router boots slowly
 RETRY = 300                         # how often known networks are tried again while nobody uses ours
 GUEST = 900                         # a phone left in our network may delay that only this long
@@ -54,6 +55,16 @@ def run(*cmd, timeout=90):
     if r.returncode:
         log.info("%s: %s", " ".join(cmd[:5]), (r.stderr or r.stdout).strip()[-200:])     # no further: a password may follow
     return r.returncode == 0, r.stdout
+
+
+def copy_log():
+    """Save the log of this start on the FAT part of the card."""
+    text = run("journalctl", "-b", "-o", "short", "--no-pager", "-n", "3000")[1]
+    try:
+        LOG_COPY.write_text(f"{json.dumps(read_status(), ensure_ascii=False)}\n{text}")
+        os.sync()
+    except OSError as e:
+        log.warning("log copy: %s", e)
 
 
 def fields(line):
@@ -217,9 +228,14 @@ def main():
     net = Net()
     ok, ip = run("tailscale", "ip", "-4") if Path("/usr/bin/tailscale").exists() else (False, "")
     net.state["remote"] = ip.strip() if ok else ""
+    copies = [30, 120, 600]                         # seconds after start; later copies would only wear the card
+    began = time.monotonic()
     while True:
         try:
             net.step()
+            if copies and time.monotonic() - began > copies[0]:
+                copies.pop(0)
+                copy_log()
         except Exception:                           # this service is the only way in, it must not die
             log.exception("step failed")
         sd_notify("READY=1\nWATCHDOG=1")

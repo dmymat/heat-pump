@@ -128,7 +128,7 @@ def test_app_panel_and_mcp(tmp_path):
         basic = {"Authorization": "Basic " + base64.b64encode(b"x:" + app.cfg["panel_password"].encode()).decode()}
         token = {"Authorization": "Bearer " + app.cfg["mcp_token"]}
         async with aiohttp.ClientSession() as s:
-            for path in ("/", "/api/state"):
+            for path in ("/", "/api/state", "/log"):
                 assert (await s.get(url + path)).status == 401
                 assert (await s.get(url + path, headers=basic)).status == 200
             assert (await s.get(url + "/health")).status == 200

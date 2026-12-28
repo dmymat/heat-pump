@@ -1,5 +1,6 @@
 """Settings page for the home network and a read-only MCP server for AI clients."""
 import base64
+import asyncio
 import hmac
 import json
 import logging
@@ -51,7 +52,7 @@ class Web:
             web.get("/", self.panel), web.get("/health", self.health), web.get("/api/state", self.state),
             web.post("/api/settings", self.settings), web.post("/api/pair", self.pair),
             web.post("/api/do", self.do), web.post("/mcp", self.mcp),
-            web.get("/wifi", self.wifi_page), web.get("/api/wifi", self.wifi_state), web.post("/api/wifi", self.wifi_join),
+            web.get("/log", self.log_page), web.get("/wifi", self.wifi_page), web.get("/api/wifi", self.wifi_state), web.post("/api/wifi", self.wifi_join),
             web.post("/api/remote", self.remote), web.get("/{any:.*}", self.anything)])
 
     async def start(self, port):
@@ -96,6 +97,12 @@ class Web:
             raise web.HTTPFound(f"http://{net.AP_IP}/wifi")
         self._login(req)
         return web.Response(text=PANEL.read_text(), content_type="text/html")
+
+    async def log_page(self, req):
+        self._login(req)
+        p = await asyncio.create_subprocess_exec("journalctl", "-b", "-o", "short", "--no-pager", "-n", "500",
+                                                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+        return web.Response(text=(await p.communicate())[0].decode(errors="replace"))
 
     # -- Wi-Fi ------------------------------------------------------------------
     async def anything(self, req):
