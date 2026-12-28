@@ -137,6 +137,32 @@ def test_app_panel_and_mcp(tmp_path):
     asyncio.run(go())
 
 
+def test_pump_disappears_and_returns(tmp_path):
+    async def go():
+        house = warm_house()
+        srv = Server(house)
+        port = await srv.start(port=0)
+        app = App(tmp_path)
+        app.cfg["poll_s"] = 1
+        await app.use_pump(cfg(port))
+        await wait(lambda: app.pump.online)
+        await srv.stop()
+        await wait(lambda: app.pump.link._writer is None)
+        for _ in range(3):
+            await app.cycle()                       # a lost link must not break the cycle
+        assert app.cycles == 3
+        await wait(lambda: not app.pump.online)
+        back = Server(house)
+        await back.start(port=port)
+        app.pump.link._task.cancel()                # even if the library's own task dies
+        await asyncio.sleep(0.1)
+        await app.cycle()
+        await wait(lambda: app.pump.online, 40)
+        await app.pump.stop()
+        await back.stop()
+    asyncio.run(go())
+
+
 def test_buttons_from_kernel_events(tmp_path):
     async def go():
         got, r = [], tmp_path / "b0-event"

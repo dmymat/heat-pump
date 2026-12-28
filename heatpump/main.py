@@ -203,7 +203,8 @@ class App:
     async def run(self):
         from .ui import Ui
         self.ui = Ui(self.act)
-        self.oled = hw.optional("display", lambda: hw.Oled(self.cfg["oled"], self.cfg["oled_addr"]))
+        if self.cfg["oled"]:
+            self.oled = hw.optional("display", lambda: hw.Oled(self.cfg["oled"], self.cfg["oled_addr"]))
         self.buttons = hw.optional("buttons", lambda: hw.Buttons(self.ui.press))
         await Web(self).start(self.cfg["port"])
         if self.cfg["pump"]:
@@ -222,6 +223,8 @@ class App:
             asyncio.get_running_loop().add_signal_handler(sig, stop.set)
         await asyncio.wait([asyncio.create_task(stop.wait()), *tasks], return_when=asyncio.FIRST_COMPLETED)
         self.clock.heartbeat(clean=stop.is_set())
+        if self.pump:
+            await self.pump.stop()
         for t in tasks:
             if t.done() and t.exception():
                 raise t.exception()                   # systemd restarts the service

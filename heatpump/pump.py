@@ -9,6 +9,7 @@ from midealocal.const import DeviceType, ProtocolVersion
 from midealocal.devices.c3 import MideaC3Device
 from midealocal.devices.c3.message import MessageQuery, MessageQueryHMIPara, MessageQueryInstall
 from midealocal.discover import discover
+from midealocal.exceptions import SocketException
 
 from .fields import clean, decode, derive
 from .official import Official
@@ -116,13 +117,17 @@ class Pump:
             return False
         if last in self.frames and last not in POLLED | {4, *self.link.extra}:
             self.link.extra.append(last)
-        self.cfg["scanned"] = last + 1
         if last < SCAN_TO and last + 1 not in POLLED:
-            self.link.build_send(_query(last + 1, self.link._message_protocol_version))
+            try:
+                self.link.build_send(_query(last + 1, self.link._message_protocol_version))
+            except SocketException:     # just disconnected: ask for the same type next time
+                return False
+        self.cfg["scanned"] = last + 1
         return True
 
     async def find_again(self):
         """The router may have given the pump a new address: look for it by id."""
+        await self.link.open()          # does nothing unless the library's connection task has died
         if self.online:
             self._lost_since = time.monotonic()
             return None

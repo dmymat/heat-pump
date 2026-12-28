@@ -201,7 +201,7 @@ def customise(dev, s):
             run("sudo", "cp", boot / "user-data", boot / "network-config", mnt / "boot/firmware/")
             run("sudo", "tee", "-a", mnt / "boot/firmware/config.txt", input=(ROOT / "deploy/config.txt").read_text(),
                 stdout=subprocess.DEVNULL)
-            run("sudo", "systemd-sysusers", f"--root={mnt}", "/etc/sysusers.d/heatpump.conf")
+            run("sudo", "systemd-sysusers", f"--root={mnt}", "heatpump.conf")
             uid, gid = re.search(r"^heatpump:x:(\d+):(\d+):", (mnt / "etc/passwd").read_text(), re.M).groups()
             run("sudo", "chown", "-R", f"{uid}:{gid}", mnt / "var/lib/heatpump")
             run("sudo", "chmod", "700", mnt / "var/lib/heatpump")
