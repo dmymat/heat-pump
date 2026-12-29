@@ -1,136 +1,127 @@
-// Wall case for Raspberry Pi Zero W, 1.3" OLED, three 6x6x9 buttons and DHT11.
-// Measure your parts and change only this block, then export each part:
-//   openscad -D 'part="base"' -o base.stl case.scad      (parts: base, lid, clamp)
+// Compact case: Raspberry Pi Zero W at the back, 1.3" OLED, three 6x6 buttons and DHT11 at the front.
+// All screws are M3, driven straight into the plastic. Seen from the front: x right, y up, z to the viewer.
+// Export:  openscad -D 'part="base"' -o stl/base.stl case.scad     (base, lid, holder, clips, fit)
+// "fit" is a thin plate with all front openings: print it first and try your parts on it.
+part = "all";
 
-part = "all";          // all | base | lid | clamp
+// ---- measure your parts, change only this block ----
+oled      = [35.4, 33.5];    // board
+oled_hole = [30.4, 28.5];    // distance between its holes
+oled_win  = [31.4, 18.0];    // window
+oled_win_top = 6.6;          // from the top edge of the board to the window
+btn_body  = [6.3, 6.3, 3.6]; // button without the stem
+btn_stem  = 4.2;             // hole for the 3.5 mm stem
+dht       = [12.6, 16.0, 5.6];
+buzzer    = [13.4, 33.5];    // board of the buzzer module
+plug      = [12.5, 8.5];     // body of the micro-USB power plug
 
-oled_pcb   = [35.4, 33.5];   // OLED board, width x height
-oled_glass = [34.6, 23.2];   // glass, width x height
-oled_glass_top = 5.2;        // from the top edge of the board to the glass
-oled_view  = [30.4, 16.0];   // window in the lid, a little larger than the lit area
-oled_view_top = 7.2;         // from the top edge of the board to the window
-oled_glass_h = 1.6;          // glass height above the board
-oled_holes = [30.4, 28.5];   // distance between the mounting holes
+wall = 2;  face = 3;  gap = 0.3;  rad = 4;
+in = [40, 82, 30];           // free space inside
+m3 = 2.6;  m3_free = 3.4;    // hole for the thread / hole the screw passes
+$fn = 48;  e = 0.01;
 
-button_step = 15;            // distance between buttons
-button_body = [6.3, 6.3, 3.6];
-button_stem = 4.2;           // hole for the 3.5 mm stem
+function Y(d) = in.y - d;    // d is measured from the top, as on the photo
+posts = [for (x = [3.5, in.x - 3.5], y = [3.5, in.y - 3.5]) [x, y]];
 
-dht = [12.6, 16.0, 6.0];     // DHT11 body: width, height, thickness
-plug = [12.5, 8.5];          // hole for the micro-USB power plug, width x height
+// Raspberry: memory card up, ports to the left, pins to the right
+pi = [30, 65, 1.4];
+pi_at = [0.8, Y(8.3 + 65), 4];                  // z is measured from the inner side of the back
+pi_top = pi_at.z + pi.z;
+clip_at = [[28, Y(4.1), 0], [15, Y(8.3 + 65 + 4.1), 180]];
+power_y = Y(8.3 + 54);
 
-wall = 2.4;  gap = 0.3;  r = 4;
-inner = [74, 102, 40];       // free space: width, height, depth (Dupont plugs need the depth)
-outer = [inner.x + 2*wall, inner.y + 2*wall, inner.z + wall];
-dht_h = 22;                  // chamber at the bottom, away from the warm Raspberry
+oled_at = [(in.x - oled.x)/2, Y(7.6 + oled.y)];
+btns = [[7.5, Y(48)], [19, Y(48)], [7.5, Y(63)]];
+dht_at = [30.5, Y(65.4)];                       // centre
+hold = [[7.5, Y(55.5)], [18.5, Y(63)]];         // screws of the holder
+sink = 1;                                       // pockets go this deep into the face
+back = dht.z - sink + 2.4;                      // flat back side of the holder, from the inner side of the face
 
-$fn = 48;
-eps = 0.01;
+module box(s, r) { linear_extrude(s.z) offset(r) offset(-r) square([s.x, s.y]); }
+module boxc(x, y, z) { translate([-x/2, -y/2, 0]) cube([x, y, z]); }
 
-module rounded(size, r) {
-    linear_extrude(size.z) offset(r) offset(-r) square([size.x, size.y]);
-}
-module post(h, d, hole) {
-    difference() { cylinder(h = h, d = d); translate([0, 0, 1]) cylinder(h = h, d = hole); }
-}
-module corners(w, h) {
-    for (x = [0, w], y = [0, h]) translate([x, y, 0]) children();
-}
-
-// Raspberry Pi Zero W: 30 x 65 mm standing upright, ports touch the right wall, memory card end down
-pi = [30, 65];
-pi_pos = [wall + inner.x - 0.6 - pi.x, wall + dht_h + 1.6 + 5];
-pi_z = wall + 4.5;           // underside of the board
-power_y = pi_pos.y + 54;     // centre of the port marked PWR IN
-
-screws = [[wall + 3.4, wall + 3.4], [outer.x - wall - 3.4, wall + 3.4],
-          [wall + 3.4, outer.y - wall - 3.4], [outer.x - wall - 3.4, outer.y - wall - 3.4]];
-
-module base() {
-    difference() {
-        union() {
-            difference() {
-                rounded(outer, r);
-                translate([wall, wall, wall]) rounded([inner.x, inner.y, outer.z], r - wall + 0.6);
-            }
-            // shelf that separates the sensor from the warm electronics
-            translate([wall, wall + dht_h, wall - eps]) cube([inner.x, 1.6, inner.z - 1]);
-            translate([pi_pos.x + 3.5, pi_pos.y + 3.5, wall - eps]) corners(23, 58) post(4.5, 5.6, 2.1);
-            // lid screws, M2.5 x 8
-            for (p = screws) translate([p.x, p.y, wall - eps]) post(inner.z - 0.2, 6.8, 2.1);
-            // DHT11 stands behind the vents, held by two rails
-            for (x = [-1, 1]) translate([outer.x/2 + x*(dht.x/2 + 0.8 + gap) - 0.8, wall, wall - eps]) cube([1.6, dht.y - 3, dht.z]);
+module base() difference() {
+    union() {
+        difference() {
+            translate([-wall, -wall, -wall]) box([in.x + 2*wall, in.y + 2*wall, in.z + wall], rad);
+            box([in.x, in.y, in.z + 1], rad - wall);
         }
-        // sensor vents: bottom and both sides
-        for (i = [0:8]) translate([outer.x/2 - 24 + i*6 - 1, -eps, wall + 4]) cube([2, wall + 2*eps, inner.z - 10]);
-        for (x = [-eps, outer.x - wall - eps], i = [0:2]) translate([x, wall + 9 + i*4, wall + 6]) cube([wall + 2*eps, 2, inner.z - 14]);
-        // vents above the Raspberry
-        for (i = [0:7]) translate([outer.x/2 - 21 + i*6 - 1, outer.y - wall - eps, wall + 6]) cube([2, wall + 2*eps, inner.z - 14]);
-        // wires from the sensor to the upper part
-        translate([outer.x/2 + 14, wall + dht_h - eps, wall + inner.z - 9]) cube([12, 2, 10]);
-        // power plug goes in through the right wall
-        translate([outer.x - wall - 1, power_y - plug.x/2, pi_z + 1.4 + 1.4 - plug.y/2]) cube([wall + 2, plug.x, plug.y]);
-        // two keyholes for wall screws, away from the Raspberry
-        for (y = [wall + dht_h + 12, outer.y - 16]) translate([20, y, -eps]) {
-            cylinder(h = wall + 2*eps, d = 8);
-            translate([-2, 0, 0]) cube([4, 8, wall + 2*eps]);
+        intersection() {
+            translate([0, 0, -e]) box([in.x, in.y, in.z], rad - wall);
+            for (p = posts) translate([p.x, p.y, 0]) { cylinder(h = in.z, d = 7.4); translate([p.x < 9 ? -4 : 0, -3.7, 0]) cube([4, 7.4, in.z]); }
         }
+        // seats for the board, pegs go into its holes (the holes are 2.75 mm, too small for M3)
+        for (x = [3.5, 26.5], y = [3.5, 61.5]) translate([pi_at.x + x, pi_at.y + y, -e]) { cylinder(h = pi_at.z, d = 5.6); cylinder(h = pi_top + 0.8, d = 2.4); }
+        for (c = clip_at) translate([c.x, c.y, -e]) cylinder(h = pi_top - 0.3, d = 6.6);
+        // shelf under the buzzer board, on the left wall
+        translate([-e, Y(14 + buzzer.y + 1.2), pi_top + 5.2]) cube([2.4, buzzer.y + 1.2, 1.4]);
     }
+    for (p = posts) translate([p.x, p.y, in.z - 14]) cylinder(h = 20, d = m3);
+    for (c = clip_at) translate([c.x, c.y, -wall + 0.8]) cylinder(h = 20, d = m3);
+    // power plug
+    translate([-wall - 1, power_y - plug.x/2, pi_top + 1.4 - plug.y/2]) cube([wall + 2, plug.x, plug.y]);
+    // buzzer: long slot, because modules have the hole in different places
+    hull() for (d = [14 + 10, 14 + 24]) translate([-wall - 1, Y(d), pi_top + 6.6 + buzzer.x/2]) rotate([0, 90, 0]) cylinder(h = wall + 2, d = m3_free);
 }
 
-oled_pos = [(outer.x - oled_pcb.x)/2, outer.y - wall - 6 - oled_pcb.y];
-button_y = oled_pos.y - 13;
+module openings(deep) {        // everything seen on the front; z = 0 is the inner side of the face
+    w = [in.x/2, oled_at.y + oled.y - oled_win_top - oled_win.y/2];
+    translate([w.x, w.y, -1]) boxc(oled_win.x, oled_win.y, deep + 2);
+    translate([w.x, w.y, 0]) hull() { translate([0, 0, deep - 1.6]) boxc(oled_win.x, oled_win.y, e); translate([0, 0, deep + e]) boxc(oled_win.x + 3, oled_win.y + 3, e); }
+    for (b = btns) translate([b.x, b.y, -1]) cylinder(h = deep + 2, d = btn_stem);
+    for (i = [-2 : 2], j = [-2 : 3]) translate([dht_at.x + i*2.3, dht_at.y + j*2.3 - 1.1, -1]) boxc(1.4, 1.4, deep + 2);
+    for (p = posts) translate([p.x, p.y, -1]) cylinder(h = deep + 2, d = m3_free);
+}
 
-module lid() {
-    difference() {
-        union() {
-            rounded([outer.x, outer.y, wall], r);
-            // rim that centres the lid; cut away where the screw posts are
-            difference() {
-                translate([wall + gap, wall + gap, wall - eps]) rounded([inner.x - 2*gap, inner.y - 2*gap, 2.5], r - wall);
-                translate([wall + gap + 1.4, wall + gap + 1.4, 0]) cube([inner.x - 2*gap - 2.8, inner.y - 2*gap - 2.8, 10]);
-                for (p = screws) translate([p.x, p.y, 0]) cylinder(h = 10, d = 8);
-                translate([0, wall + dht_h - 0.4, 0]) cube([outer.x, 2.4, 10]);
-            }
-            // display posts, M2 x 5
-            translate([oled_pos.x + (oled_pcb.x - oled_holes.x)/2, oled_pos.y + (oled_pcb.y - oled_holes.y)/2, wall - eps])
-                corners(oled_holes.x, oled_holes.y) post(oled_glass_h, 4.4, 1.6);
-            // button pockets
-            for (i = [-1:1]) translate([outer.x/2 + i*button_step, button_y, wall - eps]) translate([-button_body.x/2 - 1.2, -button_body.y/2 - 1.2, 0])
-                cube([button_body.x + 2.4, button_body.y + 2.4, button_body.z - 0.2]);
-            for (x = [-1, 1]) translate([outer.x/2 + x*(button_step + 10), button_y, wall - eps]) post(button_body.z - 0.2, 6, 2.1);
+module lid() difference() {     // drawn in place: the inner side is z = 0, the parts hang down
+    union() {
+        translate([-wall, -wall, 0]) box([in.x + 2*wall, in.y + 2*wall, face], rad);
+        difference() {          // rim
+            translate([gap, gap, -2]) box([in.x - 2*gap, in.y - 2*gap, 2 + e], rad - wall);
+            translate([gap + 1.2, gap + 1.2, -3]) box([in.x - 2*gap - 2.4, in.y - 2*gap - 2.4, 4], 1);
+            for (p = posts) translate([p.x, p.y, -3]) boxc(8.2, 8.2, 3);
         }
-        // window with a bevel outside
-        translate([(outer.x - oled_view.x)/2, oled_pos.y + oled_pcb.y - oled_view_top - oled_view.y, -eps]) {
-            translate([0, 0, 0]) cube([oled_view.x, oled_view.y, 20]);
-            hull() {
-                translate([-1.2, -1.2, 0]) cube([oled_view.x + 2.4, oled_view.y + 2.4, eps]);
-                translate([0, 0, 1.2]) cube([oled_view.x, oled_view.y, eps]);
-            }
-        }
-        for (i = [-1:1]) translate([outer.x/2 + i*button_step, button_y, -eps]) {
-            cylinder(h = 20, d = button_stem);
-            translate([-button_body.x/2, -button_body.y/2, wall]) cube([button_body.x, button_body.y, 20]);
-        }
-        for (p = screws) translate([p.x, p.y, -eps]) { cylinder(h = 20, d = 2.9); cylinder(h = 1.4, d1 = 5.4, d2 = 2.9); }
+        for (x = [-1, 1], y = [-1, 1]) translate([in.x/2 + x*oled_hole.x/2, oled_at.y + oled.y/2 + y*oled_hole.y/2, -1.8]) cylinder(h = 1.8 + e, d = 5);
+        for (b = btns) translate([b.x, b.y, -(btn_body.z - sink) + 0.2]) boxc(btn_body.x + 2.4, btn_body.y + 2.4, btn_body.z - sink);
+        translate([dht_at.x, dht_at.y - 0.6, -3]) boxc(dht.x + 2.4, dht.y + 1.2, 3 + e);
+        for (h = hold) translate([h.x, h.y, -(btn_body.z - sink)]) cylinder(h = btn_body.z - sink + e, d = 6);
     }
+    openings(face);
+    for (x = [-1, 1], y = [-1, 1]) translate([in.x/2 + x*oled_hole.x/2, oled_at.y + oled.y/2 + y*oled_hole.y/2, -3]) cylinder(h = 3 + face - 0.7, d = m3);
+    for (b = btns) translate([b.x, b.y, -10]) boxc(btn_body.x, btn_body.y, 10 + sink);
+    translate([dht_at.x, dht_at.y, -10]) boxc(dht.x, dht.y + e, 10 + sink);
+    translate([dht_at.x, dht_at.y + dht.y/2, -10]) boxc(11, 3, 10);          // legs of the sensor
+    for (h = hold) translate([h.x, h.y, -10]) cylinder(h = 10 + face - 0.7, d = m3);
+    for (p = posts) translate([p.x, p.y, face - 1.6]) cylinder(h = 2, d1 = m3_free, d2 = 6.4);
 }
 
-// Bar that presses the three buttons into their pockets; the legs go through the slots.
-module clamp() {
-    w = 2*(button_step + 10) + 7;
-    difference() {
-        translate([-w/2, -5.5, 0]) rounded([w, 11, 2.2], 2);
-        for (i = [-1:1], y = [-1, 1]) translate([i*button_step - 4, y*2.25 - 0.9, -eps]) cube([8, 1.8, 5]);
-        for (x = [-1, 1]) translate([x*(button_step + 10), 0, -eps]) cylinder(h = 5, d = 2.9);
+// One piece that presses the buttons and the sensor to the face. Flat side down when printed.
+module holder() difference() {
+    union() {
+        translate([2, btns[2].y - 5, -back]) box([20.6, btns[0].y - btns[2].y + 10, back - (btn_body.z - sink)], 2);
+        translate([20, dht_at.y - 4, -back]) box([dht_at.x + dht.x/2 - 20, 8, back - (dht.z - sink)], 1);
     }
+    for (b = btns, s = [-1, 1]) translate([b.x, b.y + s*3.1, -back - 1]) boxc(9.4, 3.4, back + 1);   // legs and wires
+    for (h = hold) translate([h.x, h.y, -back - 1]) cylinder(h = back + 1, d = m3_free);
+    translate([dht_at.x, dht_at.y, -(dht.z - sink)]) boxc(dht.x + 3, dht.y, 10);
 }
 
-if (part == "base") base();
-if (part == "lid") lid();
-if (part == "clamp") clamp();
-if (part == "all") {
-    base();
-    translate([outer.x + 12, 0, 0]) lid();
-    translate([outer.x + 12 + outer.x/2, -14, 0]) clamp();
+module clip() difference() {    // presses the edge of the Raspberry, screw at the origin, board towards -y
+    translate([-3.5, -5.9, 0]) cube([7, 9.2, 2.4]);
+    translate([0, 0, -1]) cylinder(h = 5, d = m3_free);
 }
+
+module fit() difference() {
+    translate([-wall, -wall, 0]) box([in.x + 2*wall, in.y + 2*wall, 0.8], rad);
+    translate([0, 0, 0]) openings(0.8);
+    for (x = [-1, 1], y = [-1, 1]) translate([in.x/2 + x*oled_hole.x/2, oled_at.y + oled.y/2 + y*oled_hole.y/2, -1]) cylinder(h = 3, d = 3);
+}
+
+module lid_print() translate([in.x, 0, face]) rotate([0, 180, 0]) lid();
+module holder_print() translate([0, 0, back]) holder();
+if (part == "base") translate([0, 0, wall]) base();
+if (part == "lid") lid_print();
+if (part == "holder") holder_print();
+if (part == "clips") for (i = [0, 1]) translate([i*10, 0, 0]) clip();
+if (part == "fit") fit();
+if (part == "all") { translate([0, 0, wall]) base(); translate([55, 0, 0]) lid_print(); translate([110, 0, 0]) holder_print(); translate([140, 20, 0]) { clip(); translate([10, 0, 0]) clip(); } }

@@ -22,7 +22,7 @@ Raspberry Pi Zero W читає теплову помпу Kaisai (Midea) по д�
 ## Зібрати
 
 1. З'єднай деталі за [схемою](hardware/wiring.svg).
-2. Надрукуй корпус: [base](hardware/stl/base.stl), [lid](hardware/stl/lid.stl), [clamp](hardware/stl/clamp.stl). Спершу звір розміри своїх плат із першим блоком у [case.scad](hardware/case.scad).
+2. Спершу надрукуй тонку [пробну пластину](hardware/stl/fit.stl) і приклади до неї екран, кнопки й датчик. Якщо все збіглося, друкуй [base](hardware/stl/base.stl), [lid](hardware/stl/lid.stl), [holder](hardware/stl/holder.stl), [clips](hardware/stl/clips.stl). Усе на гвинтах M3. Розміри міняються в першому блоці [case.scad](hardware/case.scad).
 3. Встав microSD у ПК і запусти `python3 tools/make_sd.py`. Він запише картку і покаже паролі, ключ і токен.
 4. Встав картку, подай живлення. За кілька хвилин зʼявиться Wi-Fi **HeatPump**: підключись телефоном, відкрий `http://10.42.0.1` і вибери домашню мережу. Дисплей і кнопки для цього не потрібні.
    Якщо мережа не зʼявилася, встав картку в ПК: журнал лежить у файлі `heatpump-log.txt`.
