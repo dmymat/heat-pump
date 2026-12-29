@@ -1,6 +1,6 @@
 // Compact case: Raspberry Pi Zero W at the back, 1.3" OLED, three 6x6 buttons and DHT11 at the front.
 // All screws are self-tapping M3 with a flat (pan) head, driven straight into the plastic. Seen from the front: x right, y up, z to the viewer.
-// Export:  openscad -D 'part="base"' -o stl/base.stl case.scad     (base, lid, holder, clips, fit)
+// Export:  openscad -D 'part="base"' -o stl/base.stl case.scad     (base, lid, holder, bracket, clips, fit)
 // "fit" is a thin plate with all front openings: print it first and try your parts on it.
 part = "all";
 
@@ -24,6 +24,9 @@ $fn = 48;  e = 0.01;
 
 function Y(d) = in.y - d;    // d is measured from the top, as on the photo
 posts = [for (x = [3.5, in.x - 3.5], y = [3.5, in.y - 3.5]) [x, y]];
+
+buz_top = 10;  buz_z = 8.9;  buz_deep = 11.5;    // place of the buzzer board; its back side from the left wall
+buz_screws = [26.4, 32.5];
 
 // Raspberry: memory card up, ports to the left, pins to the right
 pi = [30, 65, 1.4];
@@ -55,15 +58,16 @@ module base() difference() {
         // seats for the board, pegs go into its holes (the holes are 2.75 mm, too small for M3)
         for (x = [3.5, 26.5], y = [3.5, 61.5]) translate([pi_at.x + x, pi_at.y + y, -e]) { cylinder(h = pi_at.z, d = 5.6); cylinder(h = pi_top + 0.8, d = 2.4); }
         for (c = clip_at) translate([c.x, c.y, -e]) cylinder(h = pi_top - 0.3, d = 6.6);
-        // shelf under the buzzer board, on the left wall
-        translate([-e, Y(14 + buzzer.y + 1.2), pi_top + 5.2]) cube([2.4, buzzer.y + 1.2, 1.4]);
+        // two bosses for the buzzer bracket, sloped below so that they print without supports
+        for (d = buz_screws) translate([0, Y(d) + 3.2, 0]) rotate([90, 0, 0]) linear_extrude(6.4) polygon([[-e, 9], [-e, buz_z + buzzer.x], [6.6, buz_z + buzzer.x], [6.6, 15.6]]);
     }
     for (p = posts) translate([p.x, p.y, in.z - 16]) cylinder(h = 20, d = m3);
     for (c = clip_at) translate([c.x, c.y, -wall + 0.8]) cylinder(h = 20, d = m3);
     // power plug
     translate([-wall - 1, power_y - plug.x/2, pi_top + 1.4 - plug.y/2]) cube([wall + 2, plug.x, plug.y]);
-    // buzzer: long slot, because modules have the hole in different places
-    hull() for (d = [14 + 10, 14 + 24]) translate([-wall - 1, Y(d), pi_top + 6.6 + buzzer.x/2]) rotate([0, 90, 0]) cylinder(h = wall + 2, d = m3_free);
+    for (d = buz_screws) translate([3.3, Y(d), 15.4]) cylinder(h = 10, d = m3);
+    // sound of the buzzer
+    translate([-wall - 1, Y(buz_top + 6.5), buz_z + buzzer.x/2]) rotate([0, 90, 0]) cylinder(h = wall + 2, d = 4);
 }
 
 module openings(deep) {        // everything seen on the front; z = 0 is the inner side of the face
@@ -119,9 +123,19 @@ module clip() difference() {    // presses the edge of the Raspberry, screw at t
     translate([0, 0, -1]) cylinder(h = 5, d = m3_free);
 }
 
-module block() difference() {   // the buzzer screw comes from outside through its board into this
-    boxc(8, 8, 6);
-    translate([0, 0, -1]) cylinder(h = 8, d = m3);
+// Holds the buzzer board by its edges, so the place of the hole in the board does not matter.
+// The buzzer looks at the hole in the left wall, the pins point down. Screws go in from the front.
+module bracket() difference() {
+    y0 = Y(buz_top + buzzer.y - 1);
+    union() {
+        translate([12.9, y0, buz_z - 1.8]) cube([1.7, buzzer.y + 0.4, buzzer.x + 3.8]);                         // back
+        translate([0.3, y0, buz_z + buzzer.x]) cube([14.3, buzzer.y + 0.4, 2]);                                // flange
+        translate([8.7, y0 - 2.4, buz_z - 1.8]) cube([5.9, buzzer.y + 2.8, 1.8]);                              // lip
+        for (z = [buz_z - e, buz_z + buzzer.x - 1.4 + e]) translate([buz_deep, y0, z]) cube([13 - buz_deep, buzzer.y - 1, 1.4]);
+        translate([8.7, Y(buz_top), buz_z - 1.8]) cube([5.9, 1.4, buzzer.x + 1.8]);                            // stop
+        translate([8.7, y0 - 2.4, buz_z - e]) cube([5.9, 1.4, 1.6]);                                            // stop
+    }
+    for (d = buz_screws) translate([3.3, Y(d), 0]) cylinder(h = 40, d = m3_free);
 }
 
 module fit() difference() {
@@ -130,11 +144,13 @@ module fit() difference() {
     for (x = [-1, 1], y = [-1, 1]) translate([in.x/2 + x*oled_hole.x/2, oled_at.y + oled.y/2 + y*oled_hole.y/2, -1]) cylinder(h = 3, d = 3);
 }
 
+module bracket_print() translate([0, 0, 14.6]) rotate([0, 90, 0]) translate([0, -Y(43), 0]) bracket();
 module lid_print() translate([in.x, 0, face]) rotate([0, 180, 0]) lid();
 module holder_print() translate([0, 0, back]) holder();
 if (part == "base") translate([0, 0, wall]) base();
 if (part == "lid") lid_print();
 if (part == "holder") holder_print();
-if (part == "clips") { for (i = [0, 1]) translate([i*10, 0, 0]) clip(); translate([21, -1, 0]) block(); }
+if (part == "clips") { for (i = [0, 1]) translate([i*10, 0, 0]) clip(); }
+if (part == "bracket") bracket_print();
 if (part == "fit") fit();
-if (part == "all") { translate([0, 0, wall]) base(); translate([55, 0, 0]) lid_print(); translate([110, 0, 0]) holder_print(); translate([140, 20, 0]) { clip(); translate([10, 0, 0]) clip(); } }
+if (part == "all") { translate([0, 0, wall]) base(); translate([55, 0, 0]) lid_print(); translate([110, 0, 0]) holder_print(); translate([170, 0, 0]) bracket_print(); translate([140, 20, 0]) { clip(); translate([10, 0, 0]) clip(); } }
