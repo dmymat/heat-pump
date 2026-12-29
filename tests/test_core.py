@@ -185,6 +185,13 @@ def test_alarms(tmp_path):
     assert "short_cycling" in act
 
 
+def test_page_can_use_a_password_as_key():
+    blob = box.seal("a password", "live", {"x": 1})
+    assert box.unseal("a password", "live", blob) == {"x": 1}
+    with pytest.raises(ValueError):
+        box.unseal("a passwore", "live", blob)
+
+
 def test_box_rejects_wrong_key_and_swapped_name():
     k = box.new_key()
     blob = box.seal(k, "live", {"a": 1})

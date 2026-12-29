@@ -6,9 +6,12 @@ much happened that day.
 """
 import base64
 import gzip
+import hashlib
 import json
 import os
+import re
 import struct
+from functools import lru_cache
 
 from Crypto.Cipher import AES
 
@@ -19,8 +22,12 @@ def new_key():
     return base64.urlsafe_b64encode(os.urandom(32)).decode().rstrip("=")
 
 
+@lru_cache(4)
 def _key(text):
-    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+    """A long random key is used as it is, anything else is a password (docs/app.js does the same)."""
+    if re.fullmatch(r"[\w-]{43}", text, re.ASCII):
+        return base64.urlsafe_b64decode(text + "=")
+    return hashlib.pbkdf2_hmac("sha256", text.encode(), b"heat-pump", 600_000)
 
 
 def seal(key, name, obj):

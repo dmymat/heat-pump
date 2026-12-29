@@ -9,11 +9,13 @@ const b64 = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), 
 class WrongKey extends Error {}
 
 async function importKey(text) {
-  try {
-    const raw = b64(text.trim());
-    if (raw.length !== 32) throw 0;
-    return await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]);
-  } catch { throw new WrongKey(); }
+  if (/^[\w-]{43}$/.test(text)) {            // a long random key; anything else is a password (heatpump/box.py does the same)
+    const raw = Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/") + "="), c => c.charCodeAt(0));
+    return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]);
+  }
+  const utf8 = new TextEncoder(), pw = await crypto.subtle.importKey("raw", utf8.encode(text), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt: utf8.encode("heat-pump"), iterations: 600000 }, pw,
+    { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
 }
 
 async function load(name) {
@@ -319,7 +321,7 @@ function save(name, type, text) {
 // ---- start -------------------------------------------------------------------------
 async function enter(text, demo) {
   S.demo = demo;
-  S.key = await importKey(text);
+  S.key = await importKey(text.trim());
   S.days.clear();
   const live = await load("live");
   if (!live) throw Error("Контролер ще нічого не опублікував.");
