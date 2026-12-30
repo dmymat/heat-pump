@@ -9,7 +9,7 @@ import aiohttp
 from test_core import cfg, wait, warm_house
 
 from emulator.pump import Server
-from heatpump import hw, net, ui
+from heatpump import hw, main, net, ui
 from heatpump.main import App
 from heatpump.web import Web
 
@@ -59,6 +59,35 @@ def test_every_screen_reaches_the_display_unchanged():
         u.press("down")
     assert len(seen) == len(u.PAGES) and u.page == 0
     u.draw({**STATE, "r": {}, "online": False, "today": {}, "last_push": None})   # nothing known yet
+
+
+def test_display_connected_later_and_after_a_break(tmp_path, monkeypatch):
+    class Loose(FakeBus):
+        broken = True
+
+        def write_byte_data(self, *a):
+            if Loose.broken:
+                raise OSError(5, "Input/output error")
+            super().write_byte_data(*a)
+
+    made, real = [], hw.Oled
+    monkeypatch.setattr(hw, "Oled", lambda chip, addr: made.append(b := Loose()) or real(chip, addr, b))
+    monkeypatch.setattr(main, "DISPLAY_RETRY_S", 0.05)
+
+    async def scenario():
+        app = App(tmp_path, "test")
+        app.ui = ui.Ui(lambda item: "OK")
+        app.ui.touched -= ui.SLEEP_S + 1
+        job = asyncio.create_task(app.ui_loop())
+        for _ in range(2):                   # not connected at the start, then unplugged and plugged in again
+            Loose.broken, n = True, len(made)
+            await asyncio.sleep(2.5)
+            assert not job.done() and len(made) > n
+            Loose.broken = False
+            await asyncio.sleep(1.5)
+            assert made[-1].on and any(made[-1].picture())
+        job.cancel()
+    asyncio.run(scenario())
 
 
 def test_menu_and_sleep():

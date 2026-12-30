@@ -31,6 +31,7 @@ def my_ip():
             return s.getsockname()[0]
         except OSError:
             return "немає мережі"
+DISPLAY_RETRY_S = 5
 
 
 class App:
@@ -46,7 +47,7 @@ class App:
         self.cycles = 0
         self.want_push, self.push_error = asyncio.Event(), ""
         self._today = (None, {})
-        self.oled = self.buttons = self.ui = None
+        self.buttons = self.ui = None
         c = self.cfg
         self.publisher = Publisher(self.store, self.dir / "publish.git", c["remote"], c["data_key"],
                                    c["ssh_key"]) if c["remote"] else None
@@ -186,16 +187,25 @@ class App:
             store.db.close()
 
     async def ui_loop(self):
+        oled, told = None, ""
         while True:
             state = self.ui_state()
             on = self.ui.awake(bool(self.alarms.loud(self.active)) or state["net"]["mode"] in ("ap", "joining"))
             try:
+                if oled is None:                      # start, or the wires were moved: set the display up again
+                    oled = hw.Oled(self.cfg["oled"], self.cfg["oled_addr"])
+                    log.info("display connected")
+                    self.ui.touched, on = time.monotonic(), True      # show something at once
+                    told = ""
                 if on:
-                    self.oled.show(self.ui.draw(state))
-                self.oled.power(on)
-            except OSError as e:                      # a loose wire must not stop the logger
-                log.warning("display: %s", e)
-                await asyncio.sleep(30)
+                    oled.show(self.ui.draw(state))
+                oled.power(on)
+            except (OSError, ImportError) as e:       # a loose wire must not stop the logger
+                oled = None
+                if str(e) != told:
+                    told = str(e)
+                    log.warning("display not available: %s", e)
+                await asyncio.sleep(DISPLAY_RETRY_S)
             self.ui.pressed.clear()
             try:                                      # redraw once a second, or at once after a press
                 await asyncio.wait_for(self.ui.pressed.wait(), 1)
@@ -213,8 +223,6 @@ class App:
     async def run(self):
         from .ui import Ui
         self.ui = Ui(self.act)
-        if self.cfg["oled"]:
-            self.oled = hw.optional("display", lambda: hw.Oled(self.cfg["oled"], self.cfg["oled_addr"]))
         self.buttons = hw.optional("buttons", lambda: hw.Buttons(self.ui.press))
         await Web(self).start(self.cfg["port"])
         if self.cfg["pump"]:
@@ -222,7 +230,7 @@ class App:
         jobs = [self.clock.run(), self.main_loop()]
         if self.publisher:
             jobs.append(self.push_loop())
-        if self.oled:
+        if self.cfg["oled"]:
             jobs.append(self.ui_loop())
         if self.buttons:
             self.buttons.start()

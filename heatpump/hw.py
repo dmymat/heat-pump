@@ -32,7 +32,6 @@ class Oled:
             i = init.index(0xAD)
             init[i:i + 2] = [0x8D, 0x14, 0x20, 0x02]
         self._cmd(*init)
-        self.on = None
         self._sent = [None] * 8
 
     def _cmd(self, *c):
@@ -40,9 +39,7 @@ class Oled:
             self.bus.write_byte_data(self.addr, 0x00, x)
 
     def power(self, on):
-        if on != self.on:
-            self._cmd(0xAF if on else 0xAE)
-            self.on = on
+        self._cmd(0xAF if on else 0xAE)        # sent every time: this is how a lost display is noticed
 
     def show(self, canvas):
         """Send the picture; unchanged rows are skipped."""
