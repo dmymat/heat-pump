@@ -6,10 +6,11 @@ import time
 from datetime import datetime, timedelta
 
 import aiohttp
+from aiohttp import web as aioweb
 from test_core import cfg, wait, warm_house
 
 from emulator.pump import Server
-from heatpump import hw, main, net, ui
+from heatpump import hw, main, net, ui, weather
 from heatpump.main import App
 from heatpump.web import Web
 
@@ -42,10 +43,14 @@ class FakeBus:
 
 
 STATE = {"r": {"water_out": 34, "water_in": 29, "tank_temp": 47, "outdoor_temp": -12, "zone1_target": 35, "dhw_target": 50,
-               "comp_hz": 48, "mode_run": 3, "power_in": 1.62, "heat_kw": 5.4, "cop": 3.3, "room_temp": 21.0, "room_rh": 41.0},
+               "comp_hz": 48, "mode_run": 3, "power_in": 1.62, "heat_kw": 5.4, "cop": 3.3, "room_temp": 21.0, "room_rh": 41.0,
+               "wx_temp": -11.6, "wx_wind": 12.3, "wx_sun": 120.0, "wx_code": 71},
          "online": True, "alarms": [], "today": {"kwh_in": 14.2, "kwh_out": 47.9, "cop": 3.37, "starts": 5},
          "tz": None, "time": "14:05", "ip": "192.168.100.100", "internet": True, "last_push": T0, "version": "abc1234",
-         "net": {"mode": "wifi", "ssid": "Дім", "clients": 0, "error": ""}, "ap_password": "12345678"}
+         "net": {"mode": "wifi", "ssid": "Дім", "clients": 0, "error": ""}, "ap_password": "12345678",
+         "paired": True, "panel_password": "87654321",
+         "weather": {"place": "Осло", "found": "Осло, Норвегія", "error": "",
+                     "days": [{"min": -5.2, "max": -1.4, "code": 71}, {"min": -12, "max": -10, "code": 57}]}}
 
 
 def test_every_screen_reaches_the_display_unchanged():
@@ -91,19 +96,109 @@ def test_display_connected_later_and_after_a_break(tmp_path, monkeypatch):
     asyncio.run(scenario())
 
 
-def test_menu_and_sleep():
+def test_menu_scrolls_acts_and_sleeps():
     done = []
-    u = ui.Ui(lambda item: done.append(item) or "Alarm muted")
-    u.press("ok")
-    u.press("ok")
-    assert done == ["mute"] and u.menu is None
+    u = ui.Ui(lambda item: done.append(item) or "Готово")
+
+    def go(*keys):
+        for k in keys:
+            u.press(k)
+            u.draw(STATE)
+
+    def choose(target):
+        while u._menu(u.stack[-1][0])[1][u.stack[-1][1]][1] != target:
+            go("down")
+        go("ok")
+
+    u.draw(STATE)
+    go("ok")
+    choose("actions")
+    choose("!mute")
+    assert done == ["mute"] and u.note[0]
+    go("ok")                                                         # closes the message only
+    choose("reboot")
+    go("ok")                                                         # the first answer is "no"
+    assert done == ["mute"] and len(u.stack) == 2
+    choose(None)
+    choose("energy")
+    top = u.stack[-1]
+    go(*["down"] * 50)
+    end = tuple(u.draw(STATE).cols)
+    assert 0 < top[1] < 50
+    go("up")
+    assert tuple(u.draw(STATE).cols) != end                          # one press back from the end is visible at once
+    u.touched -= u.HOME_S + 1
+    u.draw(STATE)
+    assert u.stack == []
     u.touched -= 10**6
-    assert u.awake()                     # never sleeps unless asked to
+    assert u.awake()                                                 # never sleeps unless asked to
     u.sleep_s = 60
     assert not u.awake() and u.awake(alarm=True)
     page = u.page
     u.press("down")                      # wakes the screen, does not turn the page
     assert u.awake() and u.page == page
+
+
+def test_every_text_can_be_opened():
+    empty = {**STATE, "r": {}, "online": False, "paired": False, "today": {}, "last_push": None,
+             "weather": {"place": "", "found": "", "error": "", "days": []}}
+    for st in (STATE, empty):
+        u = ui.Ui(lambda item: "OK")
+        u.draw(st)
+        for _, target in [*ui.MENUS["main"][1], *u._menu("all")[1]]:
+            if target and not u._menu(target):
+                title, rows = u._text(target)
+                assert rows and all(len(a) + len(b) <= ui.COLS for a, b in rows), (target, rows)
+                u.stack = [[target, 0, False]]
+                u.draw(st)
+        u.stack = []
+        for _ in u.PAGES:
+            u.draw(st)
+            u.press("down")
+
+
+def test_weather_of_a_place(tmp_path):
+    async def go():
+        asked = []
+
+        async def find(req):
+            asked.append(req.query["name"])
+            hit = {"name": "Oslo", "latitude": 59.9, "longitude": 10.7, "country": "Норвегія"}
+            return aioweb.json_response({"results": [hit]} if req.query["name"] == "Oslo" else {})
+
+        async def ask(req):
+            return aioweb.json_response({"current": {**{n: 1.5 for n in weather.NOW.values()}, "weather_code": 63, "snowfall": None},
+                                         "daily": {"temperature_2m_min": [-3, 1], "temperature_2m_max": [2, 4], "weather_code": [63, 3]}})
+        srv = aioweb.Application()
+        srv.add_routes([aioweb.get("/find", find), aioweb.get("/ask", ask)])
+        runner = aioweb.AppRunner(srv)
+        await runner.setup()
+        site = aioweb.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        base = f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"
+        old, weather.FIND, weather.ASK = (weather.FIND, weather.ASK), base + "/find", base + "/ask"
+        try:
+            app = App(tmp_path, "test")
+            job = asyncio.create_task(app.weather.run())
+            await asyncio.sleep(0.2)
+            assert not asked and app.weather.values() == {}             # nothing is asked until a place is set
+            app.cfg.edit({"place": " Nowhere "})
+            app.apply_settings()
+            await wait(lambda: app.weather.error)
+            app.cfg.edit({"place": "Oslo"})
+            app.apply_settings()
+            await wait(app.weather.values)
+            assert asked == ["Nowhere", "Oslo"] and app.weather.status()["found"] == "Oslo, Норвегія"
+            await app.cycle()
+            assert app.reading["wx_temp"] == 1.5 and "wx_snow" not in app.reading
+            assert app.store.db.execute("SELECT data FROM readings").fetchone()
+            app.weather.asked -= weather.FRESH_S
+            assert app.weather.values() == {}                            # old weather is not passed off as new
+            job.cancel()
+        finally:
+            weather.FIND, weather.ASK = old
+            await runner.cleanup()
+    asyncio.run(go())
 
 
 def test_setup_page_is_open_only_from_our_own_wifi(tmp_path, monkeypatch):
@@ -245,6 +340,12 @@ def test_buttons_from_kernel_events(tmp_path):
         os.write(keep, hw.EVENT.pack(0, 0, 1, 103, 1) + hw.EVENT.pack(0, 0, 1, 108, 1))
         await asyncio.sleep(0.1)
         assert got[3:] == ["ok", "up"]
+        await asyncio.sleep(0.8)         # still held: "up" repeats, "ok" does not
+        n = got.count("up")
+        assert n > 2 and got.count("ok") == 2
+        os.write(keep, hw.EVENT.pack(0, 0, 1, 108, 0))
+        await asyncio.sleep(0.4)
+        assert got.count("up") <= n + 1
         asyncio.get_running_loop().remove_reader(b.files[0])
     asyncio.run(go())
 

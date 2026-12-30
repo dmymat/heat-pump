@@ -63,6 +63,7 @@ class Buttons:
 
     def __init__(self, on_press, pattern="/dev/input/heatpump-*"):
         self.on_press, self.layout = on_press, 0
+        self.held = {}                          # key code -> timer that repeats a held button
         self.files = [open(p, "rb", buffering=0) for p in glob.glob(pattern)]
         if not self.files:
             raise FileNotFoundError(pattern)
@@ -74,10 +75,20 @@ class Buttons:
     def _read(self, f):
         data = f.read(EVENT.size * 16)
         for _, _, kind, code, value in EVENT.iter_unpack(data):
+            if kind == 1 and code in self.held:
+                self.held.pop(code).cancel()
             if kind == 1 and value == 1 and code in KEYS:
                 name = LAYOUTS[self.layout][(KEYS[code] - 11) // 2]
                 log.info("button on pin %d: %s", KEYS[code], name)
                 self.on_press(name)
+                if name != "ok":
+                    self._again(code, name, 0.5)
+
+    def _again(self, code, name, delay):
+        def fire():
+            self.on_press(name)
+            self._again(code, name, 0.15)
+        self.held[code] = asyncio.get_running_loop().call_later(delay, fire)
 
 
 def tone(hz, on):

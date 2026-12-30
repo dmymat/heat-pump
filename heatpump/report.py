@@ -70,6 +70,9 @@ def summary(day, rows, events, bounds):
         "counter_in": grew("energy_in"), "counter_out": grew("energy_out"),
         "outdoor_avg": _avg(col("outdoor_temp")), "outdoor_min": min(col("outdoor_temp"), default=None),
         "outdoor_max": max(col("outdoor_temp"), default=None),
+        "wx_avg": _avg(col("wx_temp")), "wx_min": min(col("wx_temp"), default=None), "wx_max": max(col("wx_temp"), default=None),
+        "wind_avg": _avg(col("wx_wind")), "sun_kwh_m2": round(integral("wx_sun") / 1000, 2) if col("wx_sun") else None,
+        "precip_mm": round(integral("wx_precip") * 4, 1) if col("wx_precip") else None,       # the value is for 15 minutes
         "supply_avg": _avg([d["water_out"] for _, d in rows if d.get("comp_hz") and d.get("water_out") is not None]),
         "starts": starts, "comp_min": round(minutes["comp_hz"]),
         "heat_min": round(minutes["run_heating"]), "cool_min": round(minutes["run_cooling"]),

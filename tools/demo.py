@@ -1,5 +1,6 @@
 """Makes docs/demo: the same encrypted files as the real ones, but from the emulated pump."""
 import argparse
+import math
 import sys
 import tempfile
 import time
@@ -38,6 +39,10 @@ def fill(store, now, days):
             raw[f"{k:02x}"] = body.hex()
         derive(data)
         data["room_temp"], data["room_rh"] = round(house.room), 42
+        hour, wind = (t / 3600 + 1) % 24, 5 + 3 * math.sin(t / 50000) + math.sin(t / 7000)
+        sun = max(0, 220 * math.sin((hour - 8) / 8 * math.pi)) if 8 < hour < 16 else 0
+        data.update(wx_temp=round(house.outdoor + 0.4 * math.sin(t / 9000), 1), wx_feels=round(house.outdoor - wind * 0.7, 1), wx_rh=84,
+                    wx_wind=round(wind, 1), wx_gust=round(wind * 1.7, 1), wx_sun=round(sun), wx_clouds=60, wx_precip=0.0, wx_code=2)
         alarms.update(t, data, True)
         rows.append((int(t), data, raw))
     store.event("controller_off", *power_cut, "power")

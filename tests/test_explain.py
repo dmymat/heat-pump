@@ -1,6 +1,6 @@
 from test_app import STATE
 
-from heatpump import explain, ui
+from heatpump import explain, ui, weather
 from heatpump.alarms import SHORT, STORY
 
 R = {**STATE["r"], "t3_coil": -18, "run_dhw": 0}
@@ -16,7 +16,8 @@ def test_states():
 
 def test_every_text_fits_and_has_letters_in_the_font():
     texts = [explain.story({**R, **x}) for x in ({}, {"run_dhw": 1}, {"comp_hz": 0}, {"t3_coil": 14}, {"mode_run": 2})]
-    texts += [explain.story({}), *STORY.values(), *(label for _, label in ui.Ui.MENU)]
+    texts += [explain.story({}), *STORY.values(), *weather.WORDS.values(),
+              *(label for _, items in ui.MENUS.values() for label, _ in items)]
     for code in [*explain.CODES, 250]:
         r = {**R, "error_code": int(code)}
         texts.append(explain.story(r))

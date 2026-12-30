@@ -51,7 +51,7 @@ def test_reads_everything_over_encrypted_link():
         assert data["energy_in"] == round(h.e_in)
         assert abs(data["power_in"] - h.p_in) < 0.01
         have = set(data) | {"room_temp", "room_rh", "tw2_zone2", "tbt1_buffer", "tbt2_buffer", "tsolar", "cop"}
-        assert {f.key for f in FIELDS} <= have            # nothing in the table is unreachable
+        assert {f.key for f in FIELDS if f.group != "Погода"} <= have            # nothing in the table is unreachable
         assert b"FAKE0001".hex() not in raw["10"]          # serial number is cut off
         await p.stop()
         await srv.stop()

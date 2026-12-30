@@ -193,6 +193,49 @@ function barChart(title, unit, days, series, digits = 1) {
   return box;
 }
 
+// One dot is one day: temperature outside against electricity used.
+function dotChart(title, days) {
+  const box = frame(`${title}: кожна крапка це день, кВт·год`, [{ cls: "s1", label: "день" }]), svg = box.svg;
+  if (days.length < 2) { box.append(el("p", { class: "dim" }, "Потрібно хоча б два повні дні.")); svg.remove(); box.draw = () => {}; return box; }
+  const temps = days.map(cold), xs = ticks(Math.min(...temps) - 0.5, Math.max(...temps) + 0.5, 6), ys = ticks(0, Math.max(1, ...days.map(d => d.kwh_in)), 4);
+  const line = trend(days);
+  box.draw = () => {
+    const W = svg.clientWidth, H = 230, L = 40, T = 18, B = 40, R = 12;
+    if (!W) return;
+    svg.setAttribute("height", H);
+    svg.replaceChildren();
+    const x = v => L + (v - xs[0]) / (xs.at(-1) - xs[0]) * (W - L - R), y = v => T + (ys.at(-1) - v) / ys.at(-1) * (H - T - B);
+    axisY(svg, ys, y, L, W, "");
+    for (const v of xs) svg.append(el("text", { x: x(v), y: H - B + 17, "text-anchor": "middle" }, `${num(v)}°`));
+    svg.append(el("text", { x: L + (W - L) / 2, y: H - 4, "text-anchor": "middle" }, "середня температура надворі"));
+    if (line) { const a = Math.min(...temps), b = Math.max(...temps); svg.append(el("line", { class: "cross", x1: x(a), y1: y(line.at(a)), x2: x(b), y2: y(line.at(b)) })); }
+    const dots = days.map(d => el("circle", { class: "s1", cx: x(cold(d)), cy: y(d.kwh_in), r: 5 }));
+    svg.append(...dots);
+    let at = -1;
+    const show = i => {
+      dots[at]?.setAttribute("r", 5);
+      at = Math.max(0, Math.min(days.length - 1, i));
+      dots[at].setAttribute("r", 7);
+      const d = days[at];
+      box.tip(x(cold(d)), W, dayName(d.day), [{ cls: "s1", label: "струм", text: `${num(d.kwh_in)} кВт·год` }, { cls: "s1", label: "надворі", text: `${num(cold(d))}°` },
+        ...(d.wind_avg != null ? [{ cls: "s1", label: "вітер", text: `${num(d.wind_avg)} м/с` }] : [])]);
+    };
+    const hide = () => { dots[at]?.setAttribute("r", 5); box.untip(); };
+    const hit = el("rect", { class: "hit", x: L, y: 0, width: W - L, height: H });
+    svg.append(hit);
+    hit.onpointermove = hit.onpointerdown = e => {
+      const r = svg.getBoundingClientRect(), far = d => Math.hypot(x(cold(d)) - e.clientX + r.left, y(d.kwh_in) - e.clientY + r.top);
+      show(days.reduce((best, d, i) => far(d) < far(days[best]) ? i : best, 0));
+    };
+    hit.onpointerleave = svg.onblur = hide;
+    svg.onkeydown = e => {
+      const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+      if (step) { e.preventDefault(); show(at < 0 ? days.length - 1 : at + step); }
+    };
+  };
+  return box;
+}
+
 // ---- page ------------------------------------------------------------------------
 const EVENTS = { pump_error: "Помилка помпи", pump_offline: "Помпа не відповідала", short_cycling: "Часті пуски компресора",
   backup_heater: "Працював резервний тен", controller_off: "Контролер був вимкнений", internet_off: "Не було інтернету" };
@@ -215,6 +258,7 @@ function render() {
     tile("Вода в трубах", r.water_out, "°", `задано ${num(r.zone1_target)}°, повертається ${num(r.water_in)}°`),
     tile("Бойлер", r.tank_temp, "°", `задано ${num(r.dhw_target)}°`),
     tile("Надворі", r.outdoor_temp, "°", `сьогодні від ${num(live.day.outdoor_min)}° до ${num(live.day.outdoor_max)}°`),
+    ...(r.wx_temp != null ? [tile("Погода", r.wx_temp, "°", `вітер ${num(r.wx_wind)} м/с, сонце ${num(r.wx_sun, 0)} Вт/м²`)] : []),
     tile("Бере струму", r.power_in, " кВт", `сьогодні ${num(live.day.kwh_in)} кВт·год`, 2),
     tile("Вигода сьогодні", live.day.cop, "", `COP, тепла ${num(live.day.kwh_out)} кВт·год`),
     tile("Запусків сьогодні", live.day.starts, "", `компресор працював ${span(live.day.comp_min)}`));
@@ -246,7 +290,9 @@ async function renderPeriod() {
     lineChart("Вода", "°C", t, [{ cls: "s1", label: "у труби", v: v.water_out }, { cls: "s2", label: "повертається", v: v.water_in },
       { cls: "s3", label: "задана", v: v.zone1_target }, { cls: "s4", label: "бойлер", v: v.tank_temp }], off),
     lineChart("Повітря", "°C", t, [{ cls: "s1", label: "надворі", v: v.outdoor_temp }, { cls: "s2", label: "кімната, пульт", v: v.ta_room },
-      { cls: "s3", label: "біля контролера", v: v.room_temp }], off),
+      { cls: "s3", label: "біля контролера", v: v.room_temp }, ...(v.wx_temp ? [{ cls: "s4", label: "погода", v: v.wx_temp }] : [])], off),
+    ...(v.wx_temp ? [lineChart("Вітер", "м/с", t, [{ cls: "s1", label: "вітер", v: v.wx_wind || [] }, { cls: "s2", label: "пориви", v: v.wx_gust || [] }], off),
+      lineChart("Сонце", "Вт/м²", t, [{ cls: "s1", label: "сонце", v: v.wx_sun || [] }], off, 0)] : []),
     lineChart("Потужність", "кВт", t, [{ cls: "s1", label: "бере струму", v: v.power_in }, { cls: "s2", label: "дає тепла", v: v.heat_kw }], off, 2),
     lineChart("Частота компресора", "Гц", t, [{ cls: "s1", label: "компресор", v: v.comp_hz }], off, 0));
   const any = $("any"), keep = any.value, fields = S.live.fields.filter(f => v[f.key]);
@@ -279,9 +325,10 @@ function renderDays() {
   $("hints").append(el("ul", {}, ...tips.map(x => el("li", {}, x))));
   $("daily").append(
     barChart("Струм і тепло", "кВт·год", days, [{ key: "kwh_in", cls: "s1", label: "взяла струму" }, { key: "kwh_out", cls: "s2", label: "дала тепла" }]),
-    barChart("Вигода (COP): скільки тепла дає 1 кВт·год струму", "", days, [{ key: "cop", cls: "s1", label: "вигода" }], 2));
-  $("daytable").append(table(["День", "Надворі, °C", "Струм, кВт·год", "Тепло, кВт·год", "Вигода (COP)", "Вода в трубах, °C", "Запуски", "Робота", "Гаряча вода", "Тен", "Без звʼязку"],
-    days.slice().reverse().map(d => [dayName(d.day), num(d.outdoor_avg), num(d.kwh_in), num(d.kwh_out), num(d.cop, 2), num(d.supply_avg), d.starts,
+    barChart("Вигода (COP): скільки тепла дає 1 кВт·год струму", "", days, [{ key: "cop", cls: "s1", label: "вигода" }], 2),
+    dotChart("Скільки струму треба в холод", days.filter(d => cold(d) != null && d.kwh_in)));
+  $("daytable").append(table(["День", "Надворі, °C", "Струм, кВт·год", "Тепло, кВт·год", "Вигода (COP)", "Вітер, м/с", "Сонце, кВт·год/м²", "Опади, мм", "Вода в трубах, °C", "Запуски", "Робота", "Гаряча вода", "Тен", "Без звʼязку"],
+    days.slice().reverse().map(d => [dayName(d.day), num(cold(d)), num(d.kwh_in), num(d.kwh_out), num(d.cop, 2), num(d.wind_avg), num(d.sun_kwh_m2, 2), num(d.precip_mm), num(d.supply_avg), d.starts,
       span(d.comp_min), span(d.dhw_min), d.ibh_min ? span(d.ibh_min) : "–", d.off_min + d.pump_off_min ? span(d.off_min + d.pump_off_min) : "–"])));
 }
 
@@ -295,9 +342,23 @@ function hints(week) {
   if (starts > 20) out.push(`Компресор стартує в середньому ${num(starts, 0)} разів на день. Часті короткі запуски зношують його й марнують струм. Допомагає прохолодніша вода в трубах.`);
   if (sum("ibh_min") > 0) out.push(`Резервний тен працював ${span(sum("ibh_min"))}. Він бере втричі більше струму на те саме тепло.`);
   if (S.live.latest.dhw_target > 50) out.push(`Бойлер налаштований на ${S.live.latest.dhw_target}°. Вода вище 50° гріється помітно дорожче.`);
+  const line = trend((S.index?.days || []).slice(-60).filter(d => cold(d) != null && d.kwh_in));
+  if (line && line.k < -0.05) out.push(`Коли надворі холодніше на 1°, помпа бере за день приблизно на ${num(-line.k)} кВт·год більше.`);
   const off = sum("off_min") + sum("pump_off_min");
   if (off > 10) out.push(`Без даних було ${span(off)}, тому підсумки цих днів занижені.`);
   return out;
+}
+
+// Average outdoor temperature of a day: the weather service if it was on, otherwise the sensor of the pump.
+function cold(d) { return d.wx_avg ?? d.outdoor_avg; }
+
+// Straight line through (temperature, kWh a day); only when there are enough different days to mean something.
+function trend(days) {
+  const n = days.length, xs = days.map(cold), ys = days.map(d => d.kwh_in);
+  if (n < 7 || Math.max(...xs) - Math.min(...xs) < 4) return null;
+  const mx = xs.reduce((a, b) => a + b) / n, my = ys.reduce((a, b) => a + b) / n;
+  const k = xs.reduce((a, x, i) => a + (x - mx) * (ys[i] - my), 0) / xs.reduce((a, x) => a + (x - mx) ** 2, 0);
+  return { k, at: x => my + k * (x - mx) };
 }
 
 function renderEvents(ev) {

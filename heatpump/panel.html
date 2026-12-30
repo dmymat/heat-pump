@@ -27,6 +27,7 @@ button:disabled{opacity:.5}table{width:100%;border-collapse:collapse}td{padding:
 <label>Пусків компресора за годину, не більше <input name="max_starts" type="number" min="2" max="30"></label>
 <label>Гасити екран через, хвилин (0 — ніколи) <input name="screen_off_min" type="number" min="0" max="600"></label>
 <label>Кнопки на пінах 11, 13, 15 <select name="buttons"><option value="0">Вгору, ОК, Вниз</option><option value="1">Вгору, Вниз, ОК</option><option value="2">ОК, Вгору, Вниз</option><option value="3">ОК, Вниз, Вгору</option><option value="4">Вниз, Вгору, ОК</option><option value="5">Вниз, ОК, Вгору</option></select></label>
+<label>Місто або село для погоди <input name="place" type="text" maxlength="60"></label><p id="wx" class="dim"></p>
 <button>Зберегти</button></form>
 <h2>Доступ</h2><p><a href="/log">Журнал роботи</a></p><p>Wi-Fi: <span id="ssid"></span>. <a href="/wifi">Змінити мережу</a></p>
 <p>Здалеку, через Tailscale: <span id="remote"></span> <a id="login" target="_blank" rel="noopener"></a><br><button id="ron">Увімкнути доступ здалеку</button></p>
@@ -44,12 +45,13 @@ async function load(){const s=await(await fetch("/api/state")).json();
  $("#vals").replaceChildren(...s.fields.filter(f=>s.values[f.key]!=null).map(f=>{const r=document.createElement("tr");for(const t of[f.label,f.unit=="0/1"?(s.values[f.key]?"так":"ні"):s.values[f.key]+" "+f.unit]){const c=document.createElement("td");c.textContent=t;r.append(c)}return r}));
  const n=s.net;$("#ssid").textContent=n.ssid||"немає";$("#login").href=n.remote_url||"";$("#login").textContent=n.remote_url?"Увійти в Tailscale":"";
  const ip=/^\d/.test(n.remote||"");$("#remote").textContent=ip?"http://"+n.remote:n.remote=="installing"?"встановлюю, це кілька хвилин":n.remote=="login"?"підтвердь вхід:":n.remote_error||"вимкнено";$("#ron").hidden=ip||!!n.remote;
+ const w=s.weather;$("#wx").textContent=!w.place?"Погоду не збираємо, бо місце не вказано.":w.error?"Погода: "+w.error+".":w.found?"Погода: "+w.found+(s.values.wx_temp!=null?", зараз "+s.values.wx_temp+" °C":"")+". Дані Open-Meteo.com.":"Шукаю…";
  if(!loaded){loaded=true;for(const[k,v]of Object.entries(s.settings)){const i=$("#set")[k];i.type=="checkbox"?i.checked=v:i.value=v}
   $("#link").href=$("#link").textContent=s.link;$("#mcp").textContent=location.origin+"/mcp";$("#tok").textContent="Authorization: Bearer "+s.mcp_token}}
 function wire(form,url,body,ok){$(form).onsubmit=async e=>{e.preventDefault();const b=e.submitter;b.disabled=true;$("#msg").textContent="Зачекай…";
  try{await post(url,body(e.target));$("#msg").textContent=ok;load()}catch(x){$("#msg").textContent=x.message}b.disabled=false}}
 wire("#pair","/api/pair",f=>({account:f.account.value,password:f.password.value}),"Помпу підключено.");
-wire("#set","/api/settings",f=>Object.fromEntries([...f.querySelectorAll("input,select")].map(i=>[i.name,i.type=="checkbox"?i.checked:+i.value])),"Збережено.");
+wire("#set","/api/settings",f=>Object.fromEntries([...f.querySelectorAll("input,select")].map(i=>[i.name,i.type=="checkbox"?i.checked:i.type=="text"?i.value:+i.value])),"Збережено.");
 document.querySelectorAll("[data-do]").forEach(b=>b.onclick=async()=>{const r=await post("/api/do",{action:b.dataset.do});$("#msg").textContent=r.note+"."});
 $("#ron").onclick=async()=>{await post("/api/remote",{});$("#remote").textContent="починаю";setTimeout(load,5000)};
 load();setInterval(load,15000);

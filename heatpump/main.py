@@ -18,6 +18,7 @@ from .config import Config
 from .publish import Publisher
 from .pump import Pump
 from .store import Store
+from .weather import Weather
 from .web import Web
 
 log = logging.getLogger("main")
@@ -31,6 +32,8 @@ def my_ip():
             return s.getsockname()[0]
         except OSError:
             return "немає мережі"
+
+
 DISPLAY_RETRY_S = 5
 
 
@@ -48,6 +51,7 @@ class App:
         self.want_push, self.push_error = asyncio.Event(), ""
         self._today = (None, {})
         self.buttons = self.ui = None
+        self.weather = Weather(self.cfg["place"])
         c = self.cfg
         self.publisher = Publisher(self.store, self.dir / "publish.git", c["remote"], c["data_key"],
                                    c["ssh_key"]) if c["remote"] else None
@@ -83,7 +87,7 @@ class App:
                 "pump_online": bool(self.pump and self.pump.online), "now": explain.headline(self.reading),
                 "explanation": explain.story(self.reading), "values": self.reading, "alarms": self.active,
                 "today": self.today(), "internet": self.clock.online, "last_push": self.store.get("last_push"),
-                "push_error": self.push_error, "version": self.version}
+                "push_error": self.push_error, "version": self.version, "weather": self.weather.status()}
 
     # -- actions ------------------------------------------------------------------
     def act(self, item):
@@ -94,8 +98,6 @@ class App:
         if item == "beep":
             asyncio.ensure_future(hw.beep(self.cfg["buzzer_hz"]))
             return "Пищу"
-        if item == "password":
-            return self.cfg["panel_password"]
         if item == "read" and self.pump:
             self.pump.refresh()
             return "Опитую помпу"
@@ -110,6 +112,7 @@ class App:
 
     def apply_settings(self):
         self.alarms.max_starts = self.cfg["max_starts"]
+        self.weather.move(self.cfg["place"])
         if self.ui:
             self.ui.sleep_s = self.cfg["screen_off_min"] * 60
         if self.buttons:
@@ -130,6 +133,7 @@ class App:
     async def cycle(self):
         data, raw = self.pump.read() if self.pump else ({}, {})
         data.update(await asyncio.to_thread(hw.read_dht11))
+        data.update(self.weather.values())
         self.reading = data
         now = self.clock.now()
         if data:
@@ -222,7 +226,8 @@ class App:
                 "today": self.today(), "tz": self.tz,
                 "time": datetime.fromtimestamp(now, self.tz).strftime("%H:%M") if now else "--:--",
                 "ip": my_ip(), "internet": self.clock.online, "last_push": self.store.get("last_push"),
-                "version": self.version, "net": self.net(), "ap_password": self.cfg["ap_password"]}
+                "version": self.version, "net": self.net(), "ap_password": self.cfg["ap_password"],
+                "paired": bool(self.pump), "weather": self.weather.status(), "panel_password": self.cfg["panel_password"]}
 
     async def run(self):
         from .ui import Ui
@@ -232,7 +237,7 @@ class App:
         await Web(self).start(self.cfg["port"])
         if self.cfg["pump"]:
             await self.use_pump(self.cfg["pump"])
-        jobs = [self.clock.run(), self.main_loop()]
+        jobs = [self.clock.run(), self.main_loop(), self.weather.run()]
         if self.publisher:
             jobs.append(self.push_loop())
         if self.cfg["oled"]:
