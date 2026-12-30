@@ -77,7 +77,8 @@ def test_display_connected_later_and_after_a_break(tmp_path, monkeypatch):
     async def scenario():
         app = App(tmp_path, "test")
         app.ui = ui.Ui(lambda item: "OK")
-        app.ui.touched -= ui.SLEEP_S + 1
+        app.ui.sleep_s = 60
+        app.ui.touched -= 61
         job = asyncio.create_task(app.ui_loop())
         for _ in range(2):                   # not connected at the start, then unplugged and plugged in again
             Loose.broken, n = True, len(made)
@@ -96,7 +97,9 @@ def test_menu_and_sleep():
     u.press("ok")
     u.press("ok")
     assert done == ["mute"] and u.menu is None
-    u.touched -= ui.SLEEP_S + 1
+    u.touched -= 10**6
+    assert u.awake()                     # never sleeps unless asked to
+    u.sleep_s = 60
     assert not u.awake() and u.awake(alarm=True)
     page = u.page
     u.press("down")                      # wakes the screen, does not turn the page
@@ -238,6 +241,10 @@ def test_buttons_from_kernel_events(tmp_path):
             os.write(keep, hw.EVENT.pack(0, 0, 1, code, value) + hw.EVENT.pack(0, 0, 0, 0, 0))
         await asyncio.sleep(0.1)
         assert got == ["up", "ok", "down"]
+        b.layout = 3                     # ok, down, up
+        os.write(keep, hw.EVENT.pack(0, 0, 1, 103, 1) + hw.EVENT.pack(0, 0, 1, 108, 1))
+        await asyncio.sleep(0.1)
+        assert got[3:] == ["ok", "up"]
         asyncio.get_running_loop().remove_reader(b.files[0])
     asyncio.run(go())
 

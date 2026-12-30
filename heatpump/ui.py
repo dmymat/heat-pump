@@ -11,7 +11,6 @@ import segno
 from . import explain, net
 from .alarms import SHORT, STORY
 
-SLEEP_S = 120   # OLED pixels wear out, so the screen turns off by itself
 PART_S = 4      # a long explanation is shown in parts, this many seconds each
 
 
@@ -86,6 +85,7 @@ class Ui:
         self.page, self.menu = 0, None
         self.note = ("", 0)
         self.alarms = []
+        self.sleep_s = 0            # 0: the screen never turns off
         self.touched = self.page_at = time.monotonic()
         self.pressed = asyncio.Event()
 
@@ -112,7 +112,7 @@ class Ui:
         self.page, self.page_at = page, time.monotonic()
 
     def awake(self, alarm=False):
-        return alarm or time.monotonic() - self.touched < SLEEP_S
+        return alarm or not self.sleep_s or time.monotonic() - self.touched < self.sleep_s
 
     def draw(self, st):
         d = Canvas()

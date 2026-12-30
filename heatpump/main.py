@@ -110,6 +110,10 @@ class App:
 
     def apply_settings(self):
         self.alarms.max_starts = self.cfg["max_starts"]
+        if self.ui:
+            self.ui.sleep_s = self.cfg["screen_off_min"] * 60
+        if self.buttons:
+            self.buttons.layout = self.cfg["buttons"]
         if self.pump:
             self.pump.poll_s = self.cfg["poll_s"]
             self.pump.link.set_refresh_interval(self.cfg["poll_s"])
@@ -224,6 +228,7 @@ class App:
         from .ui import Ui
         self.ui = Ui(self.act)
         self.buttons = hw.optional("buttons", lambda: hw.Buttons(self.ui.press))
+        self.apply_settings()
         await Web(self).start(self.cfg["port"])
         if self.cfg["pump"]:
             await self.use_pump(self.cfg["pump"])

@@ -5,13 +5,16 @@ so no GPIO library is needed.
 """
 import asyncio
 import glob
+import itertools
 import logging
 import struct
 import time
 from pathlib import Path
 
 log = logging.getLogger("hw")
-KEYS = {103: "up", 28: "ok", 108: "down"}      # Linux key codes set in deploy/config.txt
+KEYS = {103: 11, 28: 13, 108: 15}              # Linux key code set in deploy/config.txt -> pin of the button
+# What the buttons on pins 11, 13, 15 do; the setting "buttons" is a number in this list
+LAYOUTS = list(itertools.permutations(("up", "ok", "down")))
 BUZZER = Path("/sys/class/pwm/pwmchip0/pwm0")   # GPIO 18; exported by the udev rule
 EVENT = struct.Struct("@llHHi")                # struct input_event
 
@@ -59,7 +62,7 @@ class Buttons:
     """Reads key presses from the kernel gpio-keys driver, which also removes contact bounce."""
 
     def __init__(self, on_press, pattern="/dev/input/heatpump-*"):
-        self.on_press = on_press
+        self.on_press, self.layout = on_press, 0
         self.files = [open(p, "rb", buffering=0) for p in glob.glob(pattern)]
         if not self.files:
             raise FileNotFoundError(pattern)
@@ -72,7 +75,9 @@ class Buttons:
         data = f.read(EVENT.size * 16)
         for _, _, kind, code, value in EVENT.iter_unpack(data):
             if kind == 1 and value == 1 and code in KEYS:
-                self.on_press(KEYS[code])
+                name = LAYOUTS[self.layout][(KEYS[code] - 11) // 2]
+                log.info("button on pin %d: %s", KEYS[code], name)
+                self.on_press(name)
 
 
 def tone(hz, on):

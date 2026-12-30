@@ -5,7 +5,8 @@
 body{font:16px/1.45 system-ui,sans-serif;max-width:44rem;margin:0 auto;padding:1.25rem}
 h1{font-size:1.4rem;margin:.2rem 0}h2{font-size:1.05rem;margin:2rem 0 .5rem}
 label{display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:.45rem 0;border-bottom:1px solid var(--line)}
-input{font:inherit;padding:.35rem .5rem;border:1px solid var(--line);border-radius:6px;background:transparent;color:inherit;max-width:14rem;min-width:0}
+input,select{font:inherit;padding:.35rem .5rem;border:1px solid var(--line);border-radius:6px;background:transparent;color:inherit;max-width:14rem;min-width:0}
+select option{color:#111;background:#fff}
 input[type=number]{width:6rem}button{font:inherit;padding:.5rem .9rem;border:0;border-radius:6px;background:var(--accent);color:#fff;cursor:pointer;margin:.6rem .4rem 0 0}
 button:disabled{opacity:.5}table{width:100%;border-collapse:collapse}td{padding:.25rem 0;border-bottom:1px solid var(--line)}td:last-child{text-align:right;font-variant-numeric:tabular-nums}
 .dim{color:var(--dim)}code{overflow-wrap:anywhere}#msg{min-height:1.5em}
@@ -24,6 +25,8 @@ button:disabled{opacity:.5}table{width:100%;border-collapse:collapse}td{padding:
 <label>Тиша від, година <input name="quiet_from" type="number" min="0" max="23"></label>
 <label>Тиша до, година <input name="quiet_to" type="number" min="0" max="23"></label>
 <label>Пусків компресора за годину, не більше <input name="max_starts" type="number" min="2" max="30"></label>
+<label>Гасити екран через, хвилин (0 — ніколи) <input name="screen_off_min" type="number" min="0" max="600"></label>
+<label>Кнопки на пінах 11, 13, 15 <select name="buttons"><option value="0">Вгору, ОК, Вниз</option><option value="1">Вгору, Вниз, ОК</option><option value="2">ОК, Вгору, Вниз</option><option value="3">ОК, Вниз, Вгору</option><option value="4">Вниз, Вгору, ОК</option><option value="5">Вниз, ОК, Вгору</option></select></label>
 <button>Зберегти</button></form>
 <h2>Доступ</h2><p><a href="/log">Журнал роботи</a></p><p>Wi-Fi: <span id="ssid"></span>. <a href="/wifi">Змінити мережу</a></p>
 <p>Здалеку, через Tailscale: <span id="remote"></span> <a id="login" target="_blank" rel="noopener"></a><br><button id="ron">Увімкнути доступ здалеку</button></p>
@@ -46,7 +49,7 @@ async function load(){const s=await(await fetch("/api/state")).json();
 function wire(form,url,body,ok){$(form).onsubmit=async e=>{e.preventDefault();const b=e.submitter;b.disabled=true;$("#msg").textContent="Зачекай…";
  try{await post(url,body(e.target));$("#msg").textContent=ok;load()}catch(x){$("#msg").textContent=x.message}b.disabled=false}}
 wire("#pair","/api/pair",f=>({account:f.account.value,password:f.password.value}),"Помпу підключено.");
-wire("#set","/api/settings",f=>Object.fromEntries([...f.querySelectorAll("input")].map(i=>[i.name,i.type=="checkbox"?i.checked:+i.value])),"Збережено.");
+wire("#set","/api/settings",f=>Object.fromEntries([...f.querySelectorAll("input,select")].map(i=>[i.name,i.type=="checkbox"?i.checked:+i.value])),"Збережено.");
 document.querySelectorAll("[data-do]").forEach(b=>b.onclick=async()=>{const r=await post("/api/do",{action:b.dataset.do});$("#msg").textContent=r.note+"."});
 $("#ron").onclick=async()=>{await post("/api/remote",{});$("#remote").textContent="починаю";setTimeout(load,5000)};
 load();setInterval(load,15000);
